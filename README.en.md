@@ -1,6 +1,3 @@
-<p align="center">
-  <img src="docs/images/icon.png" width="112" alt="LightSnap app icon">
-</p>
 <h1 align="center">LightSnap</h1>
 <p align="center">Capture a whole page, mark up the important steps, and keep a screenshot in view while you work.</p>
 <p align="center">
@@ -12,9 +9,9 @@
 
 LightSnap is a native menu bar app for **macOS 15 or later**. The app interface is in Simplified Chinese.
 
-![LightSnap stitching a three-day travel journal, with a 3,000-pixel preview beside the selected area](docs/images/scrolling.png)
+![LightSnap 1.4.1 editing a screenshot of its own shortcut settings, with two numbered captions, arrows and the editing toolbar](docs/images/editor.png)
 
-[View the full scrolling capture](docs/images/stitched.png) · The demo pages are original illustrations. LightSnap stitched the journal and drew the annotations below.
+<p align="center">Use <kbd>N</kbd> for numbered captions and <kbd>A</kbd> for arrows. This screenshot shows the editor explaining how to change the capture shortcut.</p>
 
 ## Get started
 
@@ -23,25 +20,43 @@ LightSnap is a native menu bar app for **macOS 15 or later**. The app interface 
 3. Press **⌘⇧3** or click **开始截图** (Start capture). On any display, drag to select a region or click the blue outline of a window, the menu bar, or the Dock. Click an empty part of the desktop to select the whole display.
 4. Press **Return** to copy, **Space** to save, or **Esc** to cancel.
 
-If **⌘⇧3** is taken, reopen LightSnap from Spotlight. Under **快捷键** (Shortcuts), click the blue key combination beside **开始截图** and press a new combination. The shortcut stays active when you close Settings. [See the shortcut settings](docs/images/shortcuts.png).
-
-## Capture a long page
-
-Select the scrolling area and press **S**. Scroll slowly inside the selection and watch the side preview grow. Leave some overlap between frames and keep fixed headers outside the selection. Press **E** to edit the result, **Return** to copy it, or **Space** to save it.
-
-For automatic scrolling, press **S** again and grant Accessibility access if prompted. Manual scrolling works without that permission.
+If **⌘⇧3** is taken, reopen LightSnap from Spotlight. Under **快捷键** (Shortcuts), click the blue key combination beside **开始截图** and press a new combination. The shortcut stays active when you close Settings. [See the shortcut settings](docs/images/shortcut-settings.png).
 
 ## Explain a sequence
 
-After selecting, press **N** and click to place a number. Type a caption and press **Return**, or click away to keep just the number. You can move the number and caption together. Add arrows, shapes, highlights, or freehand notes.
+To try the steps shown above, select a region or open an existing screenshot with **编辑图片…** (Edit image).
 
-![Two numbered captions and arrows point to the PNG option and the Export button in an example dialog](docs/images/annotations.png)
+1. Press **N**, click to place a number, and type a caption. Press **Return** or click away to confirm. Leave the caption blank to keep just the number.
+2. Click to add the next number. Press **A** and drag toward the control you want to highlight.
+3. Press **V** to move a number and its caption together. Press **Return** to copy the result or **P** to pin it.
+
+## Keep a reference visible
+
+Drag a pin to move it and scroll to zoom. Hover to reveal the close button and opacity slider. Right-click for opacity presets, a copy of the original, or **编辑副本** (Edit a copy).
+
+<p align="center"><img src="docs/images/pin-menu.png" width="764" alt="The annotated shortcut settings pinned on screen with the context menu open at 100% opacity"></p>
+
+## Capture a long page
+
+Select the scrolling area and press **S**. Scroll a little less than half a screen at a time. Wait for the height in the side preview to increase before continuing. Press **E** to edit the result, **Return** to copy it, or **Space** to save it.
+
+[View the long capture of the guide (584 × 1872)](docs/images/guide-capture.png). This example uses [LightSnap’s stitching code](Sources/Stitch.swift) to join 12 window captures taken while scrolling through the guide in macOS TextEdit.
+
+<details>
+<summary>What if the preview stops growing?</summary>
+
+In this capture the preview is still at 378 pixels. The orange message asks you to scroll more slowly. Scroll back until some of the previous text is visible, then continue in smaller steps.
+
+![LightSnap showing the selected text, scroll controls, side preview and overlap warning](docs/images/scroll-overlap.png)
+
+</details>
+
+For automatic scrolling, press **S** again and grant Accessibility access if prompted. Manual scrolling works without that permission.
 
 ## More tools
 
 | Task | How to use it |
 | --- | --- |
-| Keep a reference visible | Select a region and press **P**. Drag the pin to move it or scroll to zoom. Hover to reveal the [close button and opacity slider](docs/images/pin.png). |
 | Sample a color | Hover over a pixel before selecting. Press **H** for HEX, **R** for RGB, or **Z** for your custom format. |
 | Extract text | Select an area and press **O** to read Chinese or English text, QR codes, and barcodes. Translation may require a language download from macOS. |
 | Record video or audio | Click the camera in the selection toolbar to record a region. Use the menu bar for full-screen video (MP4) or audio alone (M4A). Enable Microphone access if you want to record your voice. |
