@@ -1,0 +1,114 @@
+import Cocoa
+import Carbon
+func runTests() {
+    desktopTests()
+    pinLayoutTests()
+    let domain = "org.lightsnap.tests." + UUID().uuidString
+    let scratch = UserDefaults(suiteName:domain)!
+    defer { scratch.removePersistentDomain(forName:domain) }
+    let combo = CaptureShortcut(code:UInt32(kVK_ANSI_R), modifiers:CaptureShortcut.mask([.control,.option,.shift,.command,.capsLock]))
+    precondition(CaptureShortcut.load(from:scratch) == .standard)
+    precondition(combo.modifiers == UInt32(controlKey | optionKey | shiftKey | cmdKey))
+    precondition(combo.isValid && !CaptureShortcut(code:combo.code, modifiers:UInt32(shiftKey)).isValid)
+    precondition(!CaptureShortcut(code:UInt32(kVK_Escape),modifiers:combo.modifiers).isValid)
+    precondition(CaptureShortcut(code:UInt32(kVK_F13),modifiers:0).isValid)
+    combo.save(to:scratch)
+    precondition(CaptureShortcut.load(from:scratch) == combo)
+    CaptureShortcut.standard.save(to:scratch)
+    precondition(CaptureShortcut.load(from:scratch) == .standard)
+    print("PASS • custom capture shortcut, validation, persistence, reset")
+    precondition(formattedColor("", hex:"#FEFEDD", rgb:"254, 254, 221") == "rgb(254, 254, 221)")
+    precondition(formattedColor("{hex} / {rgb}", hex:"FEFEDD", rgb:"254, 254, 221") == "FEFEDD / 254, 254, 221")
+    let shortcuts = Tool.allCases.map { $0.info.2 }
+    precondition(Set(shortcuts).count == shortcuts.count && Set(shortcuts).isDisjoint(with:["S", "O", "P"]))
+    print("PASS • color settings, annotation shortcut defaults")
+    var seed:UInt64=721
+    let page=raster(480,3200) { c in
+        for y in 0..<3200 {
+            seed=seed &* 6364136223846793005 &+ 1
+            c.setFillColor(gray:CGFloat(seed>>56)/255,alpha:1)
+            c.fill(CGRect(x:0,y:y,width:480,height:1))
+        }
+    }
+    func pixels(_ image:CGImage)->Data {
+        let c=bitmap(image.width,image.height)
+        c.draw(image,in:image.box)
+        return Data(bytes:c.data!,count:c.bytesPerRow*c.height)
+    }
+    for h in [500,501] {
+        let m=Mosaic(page.rows(400,h))
+        for i in [400,401,432,684,919,1100,1030,1100,1390,1160,870,590,350,349,104,0] {
+            let result=m.add(page.rows(i,h))
+            precondition(m.position==i-400,"Wrong offset \(i) \(m.position) \(result)")
+        }
+        precondition(m.height==1390+h && pixels(m.render())==pixels(page.rows(0,m.height)))
+    }
+    let doc=raster(920,3300) {ctx in
+        NSColor.white.setFill()
+        ctx.fill(CGRect(x:0,y:0,width:920,height:3300))
+        for i in 0..<100 {
+            ("第 \(i) 行   •   Notes  \(i*i)  —  LightSnap   \(String(repeating:"abc",count:i%12))" as NSString).draw(at:CGPoint(x:74,y:33*i),withAttributes:[.font:NSFont.systemFont(ofSize:17),.foregroundColor:NSColor.black])
+        }
+    }
+    func fixed(_ y:Int)->CGImage {
+        raster(920,840) { c in
+            c.draw(doc.rows(y,840),in:CGRect(x:0,y:0,width:920,height:840))
+            c.setFillColor(gray:0.88,alpha:1)
+            for j in [0,776] {c.fill(CGRect(x:0,y:j,width:920,height:64))}
+        }
+    }
+    let long=Mosaic(fixed(0))
+    for i in [9,54,245,514,900,845,900,1234,1577,2011] {
+        let status=long.add(fixed(i))
+        precondition(long.position==i,"Text mismatch \(status) \(i) \(long.position)")
+    }
+    precondition(pixels(long.render().rows(64,2723))==pixels(doc.rows(64,2723)))
+    print("PASS • exact pixels, forward/reverse, duplicate frames, sticky bars, mixed text")
+}
+
+private func desktopTests() {
+    let display = CGRect(x:0, y:0, width:800, height:480)
+    let mask = raster(800,480) { c in
+        c.setFillColor(gray:0.1,alpha:0.02)
+        c.fill(CGRect(x:0,y:0,width:800,height:70))
+        c.setFillColor(gray:1,alpha:0.86)
+        c.fill(CGRect(x:165,y:5,width:470,height:60))
+    }
+    let dock = DesktopTargets.dockBounds(mask,size:display.size)
+    precondition(dock == CGRect(x:165,y:5,width:470,height:60))
+    let side = raster(800,480) { c in c.fill(CGRect(x:755,y:90,width:40,height:300)) }
+    precondition(DesktopTargets.dockBounds(side,size:display.size) == CGRect(x:755,y:90,width:40,height:300))
+    let menu = CGRect(x:0,y:450,width:800,height:30)
+    let targets = DesktopTargets(menu:menu,dock:dock)
+    precondition(targets.target(at:CGPoint(x:300,y:475),window:display,bounds:display).kind == .menu)
+    precondition(targets.target(at:CGPoint(x:300,y:45),window:display,bounds:display).kind == .dock)
+    precondition(targets.target(at:CGPoint(x:799,y:1),window:nil,bounds:display).kind == .screen)
+    precondition(targets.target(at:CGPoint(x:300,y:200),window:display,bounds:display).kind == .window)
+    let visible = WindowImage.visiblePart(mask,window:CGRect(x:-100,y:0,width:800,height:480),
+                                          display:display,pixels:CGSize(width:700,height:480))
+    precondition(visible?.width == 700 && visible?.height == 480)
+    print("PASS • menu, bottom and side Dock, desktop fallback, clipped window")
+}
+
+private func pinLayoutTests() {
+    for scale: CGFloat in [1, 2] {
+        for source in [CGSize(width:792,height:434), CGSize(width:434,height:792),
+                       CGSize(width:34,height:1500), CGSize(width:1234,height:27)] {
+            for w in stride(from: 80, through: 1800, by: 17) {
+                let bounds = CGRect(x:0,y:0,width:w,height:534)
+                let layout = PinLayout(source:source,bounds:bounds,scale:scale)
+                let image = layout.image, button = layout.close
+                precondition(bounds.contains(image) && bounds.contains(button) && bounds.contains(layout.strip))
+                let margin: CGFloat = image.width < 100 || image.height < 68 ? 4 : 8
+                precondition(button.minX - image.minX == min(margin, max(0, image.width - 22)))
+                precondition(image.maxY - button.maxY == min(margin, max(0, image.height - 22)))
+                precondition(button.intersects(image) && !button.intersects(layout.strip))
+                if image.width >= 68 && image.height >= 56 {
+                    precondition(image.contains(button) && image.contains(layout.strip))
+                    precondition(abs(layout.strip.midX - image.midX) <= 0.5 / scale)
+                }
+            }
+        }
+    }
+    print("PASS • pinned image controls at 1× and 2× across landscape, portrait and thin captures")
+}
