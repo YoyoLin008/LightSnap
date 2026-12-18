@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "在你开启麦克风录制后记录声音。";
+"NSScreenCaptureUsageDescription" = "仅在你发起截图、滚动截图或录制时使用。";

@@ -104,7 +104,6 @@ final class PinSurface: NSView {
         closeButton.wantsLayer = true
         closeButton.target = self
         closeButton.action = #selector(closePin)
-        closeButton.setAccessibilityLabel("关闭贴图")
 
         slider.controlSize = .small
         slider.minValue = 10
@@ -112,7 +111,7 @@ final class PinSurface: NSView {
         slider.isContinuous = true
         slider.target = self
         slider.action = #selector(adjustOpacity)
-        slider.setAccessibilityLabel("贴图不透明度百分比")
+        refreshLanguage()
         slider.trackFillColor = NSColor.white.withAlphaComponent(0.85)
         strip.addSubview(slider)
         percentLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
@@ -125,6 +124,11 @@ final class PinSurface: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    func refreshLanguage() {
+        closeButton.setAccessibilityLabel(tr("关闭贴图", "Close Pin"))
+        slider.setAccessibilityLabel(tr("贴图不透明度百分比", "Pin opacity in percent"))
+    }
 
     override func layout() {
         super.layout()
@@ -224,24 +228,24 @@ final class Pin: NSPanel {
 
     override func rightMouseDown(with event: NSEvent) {
         let m = NSMenu()
-        m.add("复制") { copyImage(self.bitmap) }
-        m.add("编辑副本") { hub.edit(self.bitmap, self.screen ?? hub.screen) }
-        m.add("另存为…") { hub.deliver(self.bitmap, "as", hub.screen) }
+        m.add(tr("复制", "Copy")) { copyImage(self.bitmap) }
+        m.add(tr("编辑副本", "Edit a Copy")) { hub.edit(self.bitmap, self.screen ?? hub.screen) }
+        m.add(tr("另存为…", "Save As…")) { hub.deliver(self.bitmap, "as", hub.screen) }
         for percent in [40, 70, 100] {
-            m.add("不透明度 \(percent)%", surface.slider.integerValue == percent) {
+            m.add(tr("不透明度 \(percent)%", "Opacity \(percent)%"), surface.slider.integerValue == percent) {
                 self.surface.setOpacity(Double(percent))
             }
         }
-        m.add("切换圆角") {
+        m.add(tr("切换圆角", "Toggle Rounded Corners")) {
             if let layer = self.surface.imageView.layer {
                 layer.cornerRadius = layer.cornerRadius > 0 ? 0 : 14
             }
         }
-        m.add("跟随所有桌面", collectionBehavior.contains(.canJoinAllSpaces)) {
+        m.add(tr("跟随所有桌面", "Show on All Desktops"), collectionBehavior.contains(.canJoinAllSpaces)) {
             self.collectionBehavior = self.collectionBehavior.contains(.canJoinAllSpaces)
                 ? [.fullScreenAuxiliary] : [.canJoinAllSpaces, .fullScreenAuxiliary]
         }
-        m.add("关闭贴图") { self.close() }
+        m.add(tr("关闭贴图", "Close Pin")) { self.close() }
         NSMenu.popUpContextMenu(m, with: event, for: surface)
     }
 

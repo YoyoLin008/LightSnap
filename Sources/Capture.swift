@@ -170,7 +170,9 @@ extension Hub {
                 // A cancelled ScreenCaptureKit call can finish after the next session starts.
                 if Task.isCancelled { return }
                 cancel()
-                alert("无法截取屏幕。请确认已允许 LightSnap 录制屏幕。\n" + error.localizedDescription)
+                alert(tr("无法截取屏幕。请确认已允许 LightSnap 录制屏幕。",
+                         "Screen capture failed. Check that LightSnap has Screen Recording permission.")
+                      + "\n" + error.localizedDescription)
             }
         }
     }

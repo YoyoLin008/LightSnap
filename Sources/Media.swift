@@ -8,11 +8,11 @@ final class Microphone {
     init() throws {recorder=try AVAudioRecorder(url:folder.appendingPathComponent(fileName("m4a")),settings:soundFormat)}
     static func start(){
         Task { @MainActor in
-            guard await AVCaptureDevice.requestAccess(for:.audio) else {alert("请允许麦克风访问。");return}
+            guard await AVCaptureDevice.requestAccess(for:.audio) else {alert(tr("请允许麦克风访问。","Allow microphone access to record audio."));return}
             do {
                 let m=try Microphone()
                 guard m.recorder.record() else {throw CocoaError(.fileWriteUnknown)}
-                hub.mic=m;hub.status.button?.title=" 🔴 录音"
+                hub.mic=m;hub.refreshRecordingTitle()
             } catch {alert(error.localizedDescription)}
         }
     }
@@ -23,17 +23,27 @@ final class Microphone {
     }
 }
 extension Hub {
+    func refreshRecordingTitle() {
+        if mic != nil {
+            status.button?.title = tr(" 🔴 录音", " 🔴 Mic")
+        } else if let movie {
+            if movie.stopping { status.button?.title = tr(" 正在保存", " Saving…") }
+            else if !movie.started { status.button?.title = tr(" 准备中", " Preparing…") }
+            else { status.button?.title = movie.sound ? tr(" 🔴 系统音", " 🔴 Audio") : tr(" 🔴 录屏", " 🔴 Screen") }
+        }
+    }
+
     func record(_ display:SCDisplay,_ rect:CGRect,_ ratio:CGFloat,_ sound:Bool){
         guard movie==nil && mic==nil else{return}
         let rec=Movie(sound:sound)
         movie=rec
-        status.button?.title=" 准备中"
+        refreshRecordingTitle()
         Task { @MainActor in
             do {
                 let filter=try await liveFilter(display)
                 let c=configuration(display,rect,ratio)
                 if !sound && prefs.bool(forKey:"mic") {
-                    guard await AVCaptureDevice.requestAccess(for:.audio) else {rec.done("麦克风不可用");return}
+                    guard await AVCaptureDevice.requestAccess(for:.audio) else {rec.done(tr("麦克风不可用","The microphone is unavailable."));return}
                     c.captureMicrophone=true
                 }
                 let height=["1080p":1080,"720p":720][prefs.string(forKey:"quality") ?? ""] ?? 2304
@@ -57,7 +67,7 @@ final class Movie:NSObject,SCStreamDelegate,SCRecordingOutputDelegate,SCStreamOu
     var stream:SCStream?,output:SCRecordingOutput?
     var writer:AVAssetWriter?,input:AVAssetWriterInput?
     let queue=DispatchQueue(label:"LightSnap.audio")
-    var stopping=false
+    private(set) var started=false, stopping=false
     init(sound:Bool){self.sound=sound;url=folder.appendingPathComponent(fileName(sound ? "m4a" : "mp4"))}
     @MainActor func begin(_ filter:SCContentFilter,_ c:SCStreamConfiguration) async throws {
         let s=SCStream(filter:filter,configuration:c,delegate:self)
@@ -76,7 +86,8 @@ final class Movie:NSObject,SCStreamDelegate,SCRecordingOutputDelegate,SCStreamOu
             try s.addRecordingOutput(out)
         }
         try await s.startCapture()
-        if hub.movie===self {hub.status.button?.title=sound ? " 🔴 系统音" : " 🔴 录屏"}
+        started=true
+        if hub.movie===self {hub.refreshRecordingTitle()}
     }
     func stream(_ stream:SCStream,didOutputSampleBuffer buffer:CMSampleBuffer,of type:SCStreamOutputType) {
         guard type == .audio,let w=writer,let a=input,buffer.isValid else {return}
@@ -89,13 +100,13 @@ final class Movie:NSObject,SCStreamDelegate,SCRecordingOutputDelegate,SCStreamOu
     func stop(){
         guard !stopping else{return}
         stopping=true
-        guard let s=stream else {done("已取消");return}
-        hub.status.button?.title=" 正在保存"
+        guard let s=stream else {done(tr("已取消","Recording canceled."));return}
+        hub.refreshRecordingTitle()
         s.stopCapture {error in
             if let error {self.done(error.localizedDescription);return}
             if self.sound {
                 self.queue.async {
-                    guard let w=self.writer,w.status == .writing else {self.done("没有捕获音频");return}
+                    guard let w=self.writer,w.status == .writing else {self.done(tr("没有捕获音频","No audio was captured."));return}
                     self.input?.markAsFinished()
                     w.finishWriting {self.done(w.error?.localizedDescription)}
                 }
@@ -115,8 +126,8 @@ final class Movie:NSObject,SCStreamDelegate,SCRecordingOutputDelegate,SCStreamOu
                 let proc=Process()
                 proc.executableURL=URL(fileURLWithPath:FileManager.default.isExecutableFile(atPath:"/opt/homebrew/bin/ffmpeg") ? "/opt/homebrew/bin/ffmpeg" : "/usr/local/bin/ffmpeg")
                 proc.arguments=["-nostdin","-n","-i",self.url.path,"-vf","fps=12,scale='min(960,iw)':-1:flags=lanczos",self.url.deletingPathExtension().appendingPathExtension("gif").path]
-                proc.terminationHandler={p in if p.terminationStatus != 0 {DispatchQueue.main.async{alert("GIF 导出失败，MP4 已保存。")}}}
-                do {try proc.run()}catch{alert("无法启动 ffmpeg，已保留 MP4。")}
+                proc.terminationHandler={p in if p.terminationStatus != 0 {DispatchQueue.main.async{alert(tr("GIF 导出失败，MP4 已保存。","GIF export failed. The MP4 was saved."))}}}
+                do {try proc.run()}catch{alert(tr("无法启动 ffmpeg，已保留 MP4。","Couldn’t start ffmpeg. The MP4 was saved."))}
             }
         }
     }

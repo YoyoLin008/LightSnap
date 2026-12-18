@@ -22,9 +22,25 @@ func configuration(_ display:SCDisplay,_ r:CGRect,_ ratio:CGFloat)->SCStreamConf
     return conf
 }
 
+extension ScrollStatus {
+    var message: String {
+        switch self {
+        case .ready: return tr("请在选区内滚动","Scroll inside the selection")
+        case .unchanged: return ""
+        case .resized: return tr("画面尺寸已变","Image size changed")
+        case .needsOverlap: return tr("请慢滚，或回滚到重叠处","Slow down or scroll back")
+        case .limitReached: return tr("已到长度上限，请保存","Limit reached. Save now.")
+        case .appended(let pixels): return tr("已拼接  +\(pixels) px","Added  +\(pixels) px")
+        case .covered: return tr("已在图中","Already captured")
+        case .interrupted: return tr("捕获中止，请先保存","Stopped. Save your capture.")
+        case .needsAccessibility: return tr("自动滚动需辅助功能权限","Auto-scroll needs Accessibility")
+        }
+    }
+}
+
 final class Preview:NSView {
     var image:CGImage?, height=0
-    var status="请在选区内滚动"
+    var status: ScrollStatus = .ready
     var rect=CGRect.zero, side=CGRect.zero
     override var acceptsFirstResponder:Bool {true}
     override func keyDown(with event:NSEvent) {
@@ -48,9 +64,9 @@ final class Preview:NSView {
         border.lineWidth=2;aqua.setStroke();border.stroke()
         let x=side.minX,y=side.minY
         roundBox(side,12,coal)
-        label("长截图",x+12,side.maxY-28,13)
+        label(tr("长截图","Preview"),x+12,side.maxY-28,13)
         label("\(height) px",x+84,side.maxY-28,12,aqua,true)
-        label(status,x+9,y+10,11,status.hasPrefix("请慢") ? .systemOrange : .white)
+        label(status.message,x+9,y+10,11,status == .needsOverlap ? .systemOrange : .white)
         guard let img=image else {return}
         let f=min((side.width-16)/CGFloat(img.width),(side.height-77)/CGFloat(img.height))
         let w=CGFloat(img.width)*f,h=CGFloat(img.height)*f
@@ -78,14 +94,15 @@ final class Scroll:NSObject,SCStreamOutput,SCStreamDelegate {
         let y=limit(rect.maxY-h,safe.minY+48,safe.maxY-h)
         preview.side=CGRect(x:x,y:y,width:w,height:h)
         overlay.contentView=preview
-        auto=Button(" 自动滚动","play.fill","自动滚动  S") {hub.scroll?.toggle()}
+        auto=Button(tr(" 自动滚动"," Auto-scroll"),"play.fill",tr("自动滚动  S","Auto-scroll  S")) {hub.scroll?.toggle()}
         let bar=Bar()
-        bar.add(auto,95)
+        bar.add(auto,103)
         bar.split()
-        for (name,mode,key) in [("编辑","edit","E"),("识字","ocr","O"),("保存","save","空格"),("复制","copy","回车")] {
+        for (name,mode,key) in [(tr("编辑","Edit"),"edit","E"),(tr("识字","OCR"),"ocr","O"),
+                                (tr("保存","Save"),"save",tr("空格","Space")),(tr("复制","Copy"),"copy",tr("回车","Return"))] {
             bar.add(Button(name,"",name+"  "+key){hub.scroll?.finish(mode)},51,mode=="copy")
         }
-        bar.add(Button("","xmark","取消  Esc"){hub.cancel()})
+        bar.add(Button("","xmark",tr("取消  Esc","Cancel  Esc")){hub.cancel()})
         let bx=limit(rect.midX-bar.frame.width/2,safe.minX,safe.maxX-bar.frame.width)
         let by=rect.minY>safe.minY+54 ? rect.minY-52 : rect.maxY+53<safe.maxY ? rect.maxY+10 : safe.minY
         tools=makePanel(CGRect(x:screen.frame.minX+bx,y:screen.frame.minY+by,width:bar.frame.width,height:42))
@@ -116,7 +133,7 @@ final class Scroll:NSObject,SCStreamOutput,SCStreamDelegate {
         }
     }
     func stream(_ stream:SCStream,didStopWithError error:Error) {
-        DispatchQueue.main.async {if self.running {self.preview.status="捕获中止，请先保存";self.preview.needsDisplay=true;self.stopAuto()}}
+        DispatchQueue.main.async {if self.running {self.preview.status = .interrupted;self.preview.needsDisplay=true;self.stopAuto()}}
     }
     func stream(_ stream:SCStream,didOutputSampleBuffer sample:CMSampleBuffer,of type:SCStreamOutputType) {
         guard let buf=sample.imageBuffer,
@@ -127,7 +144,7 @@ final class Scroll:NSObject,SCStreamOutput,SCStreamDelegate {
         if frame.height != mosaic?.last.h || frame.width != mosaic?.width {mosaic=Mosaic(frame)}
         guard let model=mosaic else {return}
         let old=model.height
-        let message=model.add(frame)
+        let status=model.add(frame)
         let height=model.height
         let small=old != height || height != previousHeight ? model.render(320) : nil
         previousHeight=height
@@ -135,22 +152,24 @@ final class Scroll:NSObject,SCStreamOutput,SCStreamDelegate {
             guard let self,self.running else {return}
             if let small {self.preview.image=small;self.ticks=0}
             self.preview.height=height
-            if !message.isEmpty {self.preview.status=message}
+            if status != .unchanged {self.preview.status=status}
             self.preview.needsDisplay=true
         }
     }
     func stopAuto(){
-        clock?.invalidate();clock=nil;auto.title=" 自动滚动"
+        clock?.invalidate();clock=nil;auto.title=tr(" 自动滚动"," Auto-scroll")
+        auto.toolTip=tr("自动滚动  S","Auto-scroll  S")
     }
     func toggle(){
         if clock != nil {stopAuto();return}
         guard CGPreflightPostEventAccess() else {
             _=CGRequestPostEventAccess()
-            preview.status="自动滚动需辅助功能权限";preview.needsDisplay=true
+            preview.status = .needsAccessibility;preview.needsDisplay=true
             return
         }
         ticks=0
-        auto.title=" 暂停"
+        auto.title=tr(" 暂停"," Pause")
+        auto.toolTip=tr("暂停  S","Pause  S")
         let interval: TimeInterval
         switch prefs.string(forKey: "scrollPace") {
         case "slow": interval = 0.46

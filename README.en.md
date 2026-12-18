@@ -7,24 +7,26 @@
   <a href="LICENSE">MIT license</a>
 </p>
 
-LightSnap is a native menu bar app for **macOS 15 or later**. The app interface is in Simplified Chinese.
+LightSnap is a native menu bar app for **macOS 15 or later**. The interface is available in English and Simplified Chinese.
 
-![LightSnap 1.4.1 editing a screenshot of its own shortcut settings, with two numbered captions, arrows and the editing toolbar](docs/images/editor.png)
+![LightSnap 1.5 editing a screenshot of its own shortcut settings, with two numbered captions, arrows and the editing toolbar](docs/images/editor-en.png)
 
 <p align="center">Use <kbd>N</kbd> for numbered captions and <kbd>A</kbd> for arrows. This screenshot shows the editor explaining how to change the capture shortcut.</p>
 
 ## Get started
 
-1. On a Mac with Apple silicon, download `LightSnap-1.4.1-arm64.zip` from [Releases](https://github.com/YoyoLin008/LightSnap/releases/latest). Unzip it, move **LightSnap.app** to **Applications**, and open it. The app has a local ad hoc signature and has not been notarized by Apple. If macOS blocks it, you can [build it locally](#build-from-source).
-2. Enable LightSnap in **System Settings → Privacy & Security → Screen & System Audio Recording**. Reopen the app if prompted.
-3. Press **⌘⇧3** or click **开始截图** (Start capture). On any display, drag to select a region or click the blue outline of a window, the menu bar, or the Dock. Click an empty part of the desktop to select the whole display.
-4. Press **Return** to copy, **Space** to save, or **Esc** to cancel.
+**Choose your language** in the menu next to the globe at the bottom left of Settings. Choose **System Default**, **简体中文**, or **English**. LightSnap switches immediately and remembers your choice.
 
-If **⌘⇧3** is taken, reopen LightSnap from Spotlight. Under **快捷键** (Shortcuts), click the blue key combination beside **开始截图** and press a new combination. The shortcut stays active when you close Settings. [See the shortcut settings](docs/images/shortcut-settings.png).
+1. On a Mac with Apple silicon, download `LightSnap-1.5-arm64.zip` from [Releases](https://github.com/YoyoLin008/LightSnap/releases/latest). Unzip it, move **LightSnap.app** to **Applications**, and open it. The app has a local ad hoc signature and has not been notarized by Apple. If macOS blocks it, you can [build it locally](#build-from-source).
+2. Enable LightSnap in **System Settings → Privacy & Security → Screen & System Audio Recording**. Reopen the app if prompted.
+3. Press **⌘⇧3** or click **Start Capture**. On any display, drag to select a region or click the blue outline of a window, the menu bar, or the Dock. Click an empty part of the desktop to select the whole display.
+4. Click the blue **✓ Copy** button or press **Return** to copy. Press **Space** to save or **Esc** to cancel.
+
+If **⌘⇧3** is taken, reopen LightSnap from Spotlight. Under **Shortcuts**, click the blue key combination beside **Start Capture** and press a new combination. The shortcut stays active when you close Settings. [See the shortcut settings](docs/images/shortcut-settings-en.png).
 
 ## Explain a sequence
 
-To try the steps shown above, select a region or open an existing screenshot with **编辑图片…** (Edit image).
+To try the steps shown above, select a region or open an existing screenshot with **Edit Image…**.
 
 1. Press **N**, click to place a number, and type a caption. Press **Return** or click away to confirm. Leave the caption blank to keep just the number.
 2. Click to add the next number. Press **A** and drag toward the control you want to highlight.
@@ -32,7 +34,7 @@ To try the steps shown above, select a region or open an existing screenshot wit
 
 ## Keep a reference visible
 
-Drag a pin to move it and scroll to zoom. Hover to reveal the close button and opacity slider. Right-click for opacity presets, a copy of the original, or **编辑副本** (Edit a copy).
+Drag a pin to move it and scroll to zoom. Hover to reveal the close button and opacity slider. Right-click for opacity presets, a copy of the original, or **Edit a Copy**.
 
 <p align="center"><img src="docs/images/pin-menu.png" width="764" alt="The annotated shortcut settings pinned on screen with the context menu open at 100% opacity"></p>
 

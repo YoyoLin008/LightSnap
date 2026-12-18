@@ -6,6 +6,29 @@ func runTests() {
     let domain = "org.lightsnap.tests." + UUID().uuidString
     let scratch = UserDefaults(suiteName:domain)!
     defer { scratch.removePersistentDomain(forName:domain) }
+    precondition(AppLanguage.load(from:scratch) == .system)
+    precondition(AppLanguage.system.resolved(for:["zh-Hans-CN","en"]) == .chinese)
+    precondition(AppLanguage.system.resolved(for:["en-GB","zh-Hans"]) == .english)
+    precondition(AppLanguage.system.resolved(for:["zh-Hant"]) == .chinese)
+    precondition(AppLanguage.system.resolved(for:["fr-FR"]) == .english)
+    precondition(AppLanguage.english.resolved(for:["zh"]) == .english)
+    precondition(AppLanguage.chinese.resolved(for:["en"]) == .chinese)
+    for choice in AppLanguage.allCases {
+        choice.save(to:scratch)
+        precondition(AppLanguage.load(from:scratch) == choice)
+    }
+    scratch.set("unknown",forKey:AppLanguage.key)
+    precondition(AppLanguage.load(from:scratch) == .system)
+    let button = CGRect(x:0,y:0,width:78,height:32)
+    for title in ["复制","Copy"] {
+        let size = (title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13, weight:.semibold)])
+        let layout = CopyButtonLayout(bounds:button, titleSize:size)
+        let left = layout.icon.minX, right = button.maxX - layout.text.maxX
+        precondition(min(left, right) >= 11 && abs(left-right) <= 1)
+        precondition(layout.text.minX - layout.icon.maxX == 6)
+        precondition(abs(layout.icon.midY - layout.text.midY) <= 0.5)
+    }
+    print("PASS • language selection, persistence, centered Chinese and English copy buttons")
     let combo = CaptureShortcut(code:UInt32(kVK_ANSI_R), modifiers:CaptureShortcut.mask([.control,.option,.shift,.command,.capsLock]))
     precondition(CaptureShortcut.load(from:scratch) == .standard)
     precondition(combo.modifiers == UInt32(controlKey | optionKey | shiftKey | cmdKey))

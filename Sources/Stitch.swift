@@ -90,6 +90,12 @@ struct Fingerprint {
     }
 }
 
+// Keep matching decisions independent from UI language and text.
+enum ScrollStatus: Equatable {
+    case ready, unchanged, resized, needsOverlap, limitReached, appended(Int), covered
+    case interrupted, needsAccessibility
+}
+
 final class Mosaic {
     var last: Fingerprint
     private(set) var top=0, bottom=0, position=0
@@ -107,14 +113,14 @@ final class Mosaic {
     }
     // Retain the top and bottom halves at the two extremes, splicing in the
     // overlap region instead of repeatedly appending sticky headers and footers.
-    func add(_ frame:CGImage) -> String {
-        guard frame.width==width, frame.height==last.h else {return "画面尺寸已变"}
+    func add(_ frame:CGImage) -> ScrollStatus {
+        guard frame.width==width, frame.height==last.h else {return .resized}
         let fingerprint=Fingerprint(frame)
-        guard let d=last.displacement(to:fingerprint) else {return "请慢滚，或回滚到重叠处"}
-        if d==0 {return ""}
+        guard let d=last.displacement(to:fingerprint) else {return .needsOverlap}
+        if d==0 {return .unchanged}
         let p=position+d
         let extra=max(0,p-bottom,top-p)
-        guard (height+extra)*width <= 110_000_000, height+extra <= 63000 else {return "已到长度上限，请保存"}
+        guard (height+extra)*width <= 110_000_000, height+extra <= 63000 else {return .limitReached}
         if p>bottom {
             let n=p-bottom, seam=(last.h-n)/2
             if seam+n-cut > 0 { lower.append(tail.rows(0,seam+n-cut)) }
@@ -130,7 +136,7 @@ final class Mosaic {
         }
         position=p
         last=fingerprint
-        return extra>0 ? "已拼接  +\(extra) px" : "已在图中"
+        return extra>0 ? .appended(extra) : .covered
     }
     func render(_ maxWidth:Int?=nil) -> CGImage {
         let w=min(width,maxWidth ?? width)

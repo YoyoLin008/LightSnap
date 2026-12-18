@@ -22,7 +22,7 @@ struct CaptureShortcut: Equatable {
         kVK_F11,kVK_F12,kVK_F13,kVK_F14,kVK_F15,kVK_F16,kVK_F17,kVK_F18,kVK_F19,kVK_F20
     ]
     static let special: [Int:String] = [
-        kVK_Space:"空格", kVK_Tab:"⇥", kVK_Return:"↩", kVK_Delete:"⌫", kVK_ForwardDelete:"⌦",
+        kVK_Tab:"⇥", kVK_Return:"↩", kVK_Delete:"⌫", kVK_ForwardDelete:"⌦",
         kVK_UpArrow:"↑", kVK_DownArrow:"↓", kVK_LeftArrow:"←", kVK_RightArrow:"→",
         kVK_Home:"↖", kVK_End:"↘", kVK_PageUp:"⇞", kVK_PageDown:"⇟", kVK_Help:"Help",
         kVK_ANSI_Keypad0:"Num 0", kVK_ANSI_Keypad1:"Num 1", kVK_ANSI_Keypad2:"Num 2",
@@ -33,6 +33,7 @@ struct CaptureShortcut: Equatable {
         kVK_ANSI_KeypadDivide:"Num ÷", kVK_ANSI_KeypadEquals:"Num ="
     ]
     static func keyName(_ code: UInt32) -> String? {
+        if code == kVK_Space { return tr("空格", "Space") }
         if let name = special[Int(code)] { return name }
         if let i = functionKeys.firstIndex(of: Int(code)) { return "F\(i+1)" }
         // An ASCII-capable layout also works while the Chinese input method is active.
@@ -123,7 +124,7 @@ extension SettingsState {
 extension Hub {
     var shortcutTitle: String { settings.shortcut.title }
     var hotStatus: OSStatus { settings.hotStatus }
-    var shortcutHint: String { hotStatus == noErr ? shortcutTitle : "快捷键未启用" }
+    var shortcutHint: String { hotStatus == noErr ? shortcutTitle : tr("快捷键未启用", "Shortcut unavailable") }
 
     func applyShortcut(_ key: CaptureShortcut, atLaunch: Bool = false) {
         settings.endShortcutEntry()
@@ -138,9 +139,12 @@ extension Hub {
                 settings.hotStatus = result
                 settings.shortcut = key
             }
-            let reason = key.usedBySystem ? "已被 macOS 使用" : "无法注册，可能已被占用"
-            let fallback = binding.active.map { "仍使用 \($0.title)。" } ?? "请换一个组合。"
-            settings.shortcutProblem = "\(key.title) \(reason)。\(fallback)"
+            let reason = key.usedBySystem
+                ? tr("\(key.title) 已被 macOS 使用。", "macOS already uses \(key.title). ")
+                : tr("\(key.title) 无法注册，可能已被占用。", "\(key.title) is unavailable. ")
+            let fallback = binding.active.map { tr("仍使用 \($0.title)。", "\($0.title) is still active.") }
+                ?? tr("请换一个组合。", "Try another shortcut.")
+            settings.shortcutProblem = reason + fallback
         }
         status.button?.toolTip = "LightSnap   " + shortcutHint
         if !atLaunch && !inCapture { diagnostic("ready") }
@@ -168,7 +172,7 @@ extension Hub {
             if candidate.isValid {
                 applyShortcut(candidate)
             } else {
-                settings.shortcutProblem = "请搭配 ⌘、⌥ 或 ⌃，也可以单独用 F1–F20。"
+                settings.shortcutProblem = tr("请搭配 ⌘、⌥ 或 ⌃，也可以单独用 F1–F20。", "Include ⌘, ⌥, or ⌃, or use F1–F20 alone.")
             }
         }
         return true

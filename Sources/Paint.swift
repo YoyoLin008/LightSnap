@@ -27,12 +27,29 @@ func line(_ a:CGPoint,_ b:CGPoint,_ width:CGFloat,_ color:NSColor) {
 func drawImage(_ img:CGImage,_ rect:CGRect) {
     NSGraphicsContext.current?.cgContext.draw(img,in:rect)
 }
+// Center the check and localized title as one unit. NSButton's .imageLeft
+// puts the symbol at the outer edge when a borderless button has extra room.
+struct CopyButtonLayout {
+    let icon: CGRect
+    let text: CGRect
+    init(bounds: CGRect, titleSize: CGSize) {
+        let side: CGFloat = 14, gap: CGFloat = 6
+        let x = (bounds.midX - (side + gap + titleSize.width) / 2).rounded()
+        icon = CGRect(x:x, y:bounds.midY - side/2, width:side, height:side)
+        text = CGRect(origin: CGPoint(x:icon.maxX + gap, y:(bounds.midY - titleSize.height/2).rounded()), size:titleSize)
+    }
+}
+
 final class Button:NSButton {
+    private let drawsCheck: Bool
     var run:(()->Void)?
     init(_ title:String,_ symbol:String="",_ tip:String="",_ action:@escaping ()->Void) {
+        drawsCheck = symbol == "checkmark" && !title.isEmpty
         super.init(frame:.zero)
         self.title=title
-        if !symbol.isEmpty {
+        if drawsCheck {
+            setAccessibilityLabel(title)
+        } else if !symbol.isEmpty {
             image=NSImage(systemSymbolName:symbol,accessibilityDescription:tip)
             imagePosition=title.isEmpty ? .imageOnly : .imageLeft
         }
@@ -45,6 +62,26 @@ final class Button:NSButton {
         target=self
         self.action=#selector(clicked)
         self.run=action
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard drawsCheck else { super.draw(dirtyRect); return }
+        let color = NSColor.white.withAlphaComponent(isHighlighted ? 0.7 : 1)
+        let caption = NSAttributedString(string:title, attributes:[
+            .font:NSFont.systemFont(ofSize:13,weight:.semibold), .foregroundColor:color
+        ])
+        let layout = CopyButtonLayout(bounds:bounds, titleSize:caption.size())
+        let mid = layout.icon.midY, left = layout.icon.minX
+        let down: CGFloat = isFlipped ? 1 : -1
+        let tick = NSBezierPath()
+        tick.lineWidth = 2
+        tick.lineCapStyle = .round
+        tick.lineJoinStyle = .round
+        tick.move(to:CGPoint(x:left+1.5,y:mid))
+        tick.line(to:CGPoint(x:left+5.5,y:mid+4*down))
+        tick.line(to:CGPoint(x:left+13,y:mid-4.5*down))
+        color.setStroke()
+        tick.stroke()
+        caption.draw(at:layout.text.origin)
     }
     override var acceptsFirstResponder:Bool {false}
     override func updateTrackingAreas() {
@@ -90,17 +127,17 @@ enum Tool:Int,CaseIterable {
     var key:String {prefs.string(forKey:"tool."+info.2) ?? info.2}
     var info:(String,String,String) {
         switch self {
-        case .move:return ("cursorarrow","移动选区或标注","V")
-        case .rectangle:return ("rectangle","矩形","R")
-        case .oval:return ("circle","椭圆","C")
-        case .arrow:return ("arrow.up.right","箭头","A")
-        case .stroke:return ("line.diagonal","直线","L")
-        case .brush:return ("pencil","画笔","B")
-        case .marker:return ("highlighter","荧光笔","H")
-        case .mosaic:return ("checkerboard.rectangle","马赛克","M")
-        case .text:return ("textformat","文字","T")
-        case .step:return ("1.circle","序号","N")
-        case .focus:return ("viewfinder","局部高亮","F")
+        case .move:return ("cursorarrow",tr("移动选区或标注","Move"),"V")
+        case .rectangle:return ("rectangle",tr("矩形","Rectangle"),"R")
+        case .oval:return ("circle",tr("椭圆","Oval"),"C")
+        case .arrow:return ("arrow.up.right",tr("箭头","Arrow"),"A")
+        case .stroke:return ("line.diagonal",tr("直线","Line"),"L")
+        case .brush:return ("pencil",tr("画笔","Brush"),"B")
+        case .marker:return ("highlighter",tr("荧光笔","Highlighter"),"H")
+        case .mosaic:return ("checkerboard.rectangle",tr("马赛克","Pixelate"),"M")
+        case .text:return ("textformat",tr("文字","Text"),"T")
+        case .step:return ("1.circle",tr("序号","Step"),"N")
+        case .focus:return ("viewfinder",tr("局部高亮","Spotlight"),"F")
         }
     }
 }

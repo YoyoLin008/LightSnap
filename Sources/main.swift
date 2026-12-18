@@ -9,6 +9,7 @@ func alert(_ message:String) {
     let a=NSAlert()
     a.messageText="LightSnap"
     a.informativeText=message
+    a.addButton(withTitle:tr("好","OK"))
     a.runModal()
 }
 func copyText(_ s:String) {
@@ -115,6 +116,7 @@ final class Hub:NSObject,NSApplicationDelegate,NSMenuDelegate {
         status.button?.image=NSImage(systemSymbolName:"viewfinder",accessibilityDescription:"LightSnap")
         status.menu=NSMenu()
         status.menu?.delegate=self
+        DrawerMenu.shared.listen()
         setupHotKeys()
         diagnostic("ready")
         if hotStatus != noErr { settings.page = .keys }
@@ -145,44 +147,52 @@ final class Hub:NSObject,NSApplicationDelegate,NSMenuDelegate {
     }
     func menuNeedsUpdate(_ m:NSMenu){
         m.removeAllItems()
-        if let movie {m.add("🔴 停止录制     \(shortcutHint)"){movie.stop()}}
-        if let mic {m.add("🔴 停止麦克风录音"){mic.stop()}}
-        m.add(hotStatus==0 ? "截图与取色                  \(shortcutTitle)" : "截图与取色（快捷键冲突）"){hub.capture("select")}
-        m.add("截取上次区域"){hub.capture("last")}
-        m.add("截取光标下窗口（2 秒后）"){hub.later("window",2)}
-        m.add("全屏截图"){hub.capture("full")}
-        m.add("全屏带壳截图"){hub.capture("shell")}
-        let timer=m.sub("延时截图")
-        for n in [3,5,10] {timer.add("\(n) 秒后截全屏"){hub.later("full",n)}}
+        if let movie {m.add(tr("🔴 停止录制     \(shortcutHint)","🔴 Stop Recording     \(shortcutHint)")){movie.stop()}}
+        if let mic {m.add(tr("🔴 停止麦克风录音","🔴 Stop Microphone Recording")){mic.stop()}}
+        m.add(hotStatus==0 ? tr("截图与取色                  \(shortcutTitle)","Capture & Pick Color       \(shortcutTitle)") : tr("截图与取色（快捷键冲突）","Capture (Shortcut Conflict)")){hub.capture("select")}
+        m.add(tr("截取上次区域","Capture Last Area")){hub.capture("last")}
+        m.add(tr("截取光标下窗口（2 秒后）","Capture Window Under Pointer in 2s")){hub.later("window",2)}
+        m.add(tr("全屏截图","Capture Full Screen")){hub.capture("full")}
+        m.add(tr("全屏带壳截图","Capture with Device Frame")){hub.capture("shell")}
+        let timer=m.sub(tr("延时截图","Timed Capture"))
+        for n in [3,5,10] {timer.add(tr("\(n) 秒后截全屏","Full Screen in \(n) Seconds")){hub.later("full",n)}}
         m.addItem(.separator())
-        m.add("编辑图片…"){hub.openImage()}
-        m.add("从剪贴板贴图"){if let img=NSImage(pasteboard:.general)?.cgImage(forProposedRect:nil,context:nil,hints:nil){hub.pin(img)}else{NSSound.beep()}}
-        m.add("显示 / 隐藏全部贴图"){
+        m.add(tr("编辑图片…","Edit Image…")){hub.openImage()}
+        m.add(tr("从剪贴板贴图","Pin from Clipboard")){if let img=NSImage(pasteboard:.general)?.cgImage(forProposedRect:nil,context:nil,hints:nil){hub.pin(img)}else{NSSound.beep()}}
+        m.add(tr("显示 / 隐藏全部贴图","Show or Hide All Pins")){
             let hide=hub.pins.contains{$0.isVisible}
             for p in hub.pins {if hide {p.orderOut(nil)}else{p.orderFrontRegardless()}}
         }
-        let lib=m.sub("最近贴图（本次运行）")
+        let lib=m.sub(tr("最近贴图（本次运行）","Recent Pins (This Session)"))
         for (i,img) in pinLibrary.enumerated() {
             lib.add("\(i+1)     \(img.width) × \(img.height)"){hub.pin(img)}
             lib.items.last?.image=img.scaled(48,max(1,min(72,img.height*48/img.width))).ns
         }
-        lib.add("清空记录"){hub.pinLibrary=[]}
+        lib.add(tr("清空记录","Clear History")){hub.pinLibrary=[]}
         if movie==nil && mic==nil {
             m.addItem(.separator())
-            m.add("录制全屏"){hub.capture("movie")}
-            m.add("录制系统声音"){hub.capture("sound")}
-            m.add("麦克风录音"){Microphone.start()}
+            m.add(tr("录制全屏","Record Full Screen")){hub.capture("movie")}
+            m.add(tr("录制系统声音","Record System Audio")){hub.capture("sound")}
+            m.add(tr("麦克风录音","Record Microphone")){Microphone.start()}
         }
         m.addItem(.separator())
-        m.add("打开保存文件夹"){NSWorkspace.shared.open(folder)}
-        let item = Item("设置…") { hub.showSettings() }
+        m.add(tr("打开保存文件夹","Open Save Folder")){NSWorkspace.shared.open(folder)}
+        let item = Item(tr("设置…","Settings…")) { hub.showSettings() }
         item.keyEquivalent = ","
         m.addItem(item)
-        m.add("快捷键与使用说明") { hub.showHelp() }
-        m.add("退出 LightSnap"){NSApp.terminate(nil)}
+        m.add(tr("快捷键与使用说明","Shortcuts & Help")) { hub.showHelp() }
+        m.add(tr("退出 LightSnap","Quit LightSnap")){NSApp.terminate(nil)}
+    }
+    func languageDidChange() {
+        NSApp.mainMenu = makeMainMenu()
+        status?.button?.toolTip = "LightSnap   " + shortcutHint
+        preferencesWindow?.title = tr("LightSnap 设置", "LightSnap Settings")
+        ocrWindow?.title = tr("LightSnap   ·   识别与翻译", "LightSnap   ·   Text & Translation")
+        for pin in pins { pin.surface.refreshLanguage() }
+        refreshRecordingTitle()
     }
     func showHelp() {
-        alert("""
+        alert(tr("""
         在设置里点「开始截图」或使用全局快捷键（\(shortcutHint)），移动鼠标可切换屏幕。拖动框选，或单击选中窗口、顶部菜单栏、程序坞。在桌面空白处单击选全屏。按 Esc 退出。
 
         框选前可用 H 或 G 复制 HEX，R 复制 RGB，Z 复制自定义格式。A 全屏，D 上次区域。
@@ -194,7 +204,19 @@ final class Hub:NSObject,NSApplicationDelegate,NSMenuDelegate {
         按 S 进入长截图，在框内滚动并查看侧边预览。再按 S 切换自动滚动，E 编辑长图。
 
         录制时从菜单停止，录屏也可以使用当前截图快捷键停止。
-        """)
+        """, """
+        Click Start Capture or press \(shortcutHint). Move the pointer between displays. Drag to select an area, or click a window, the menu bar, the Dock, or an empty spot on the desktop for the full screen. Press Esc to cancel.
+
+        Before selecting, press H or G to copy HEX, R for RGB, or Z for your custom format. A selects the screen and D selects the last area.
+
+        After selecting, press Return to copy, Space to save, or ⌘S to save as. Press O to read or translate text and P to pin. Hover over a pin to change its opacity or click × to close it.
+
+        Click with the Step tool to add a number and type a caption. Click elsewhere to keep just the number.
+
+        Press S for scrolling capture. Scroll inside the selection and check the side preview. Press S again to toggle auto-scroll or E to edit the result.
+
+        Stop a recording from the menu. For screen recordings, you can also use the capture shortcut.
+        """))
     }
     func later(_ mode:String,_ n:Int){
         status.button?.title=" \(n)"
@@ -265,7 +287,7 @@ final class Hub:NSObject,NSApplicationDelegate,NSMenuDelegate {
                 guard let url=try saveImage(out,ask:mode=="as") else {edit(img,s);return}
                 if mode=="open" {NSWorkspace.shared.open(url);return}
                 NSSound(named:"Tink")?.play()
-            }catch {alert("保存失败，可改用 ⌘S 另存。\n"+error.localizedDescription);edit(img,s);return}
+            }catch {alert(tr("保存失败，可改用 ⌘S 另存。\n","Couldn’t save. Try Save As (⌘S).\n")+error.localizedDescription);edit(img,s);return}
         }
         cancel()
     }
@@ -274,17 +296,20 @@ if CommandLine.arguments.contains("--test"){runTests();exit(0)}
 let app=NSApplication.shared
 app.setActivationPolicy(.accessory)
 app.delegate=hub
-let mainMenu=NSMenu()
-let appMenu = mainMenu.sub("LightSnap")
-let settingsItem = Item("设置…") { hub.showSettings() }
-settingsItem.keyEquivalent = ","
-appMenu.addItem(settingsItem)
-appMenu.addItem(withTitle:"关闭窗口", action:#selector(NSWindow.performClose(_:)), keyEquivalent:"w")
-appMenu.addItem(.separator())
-appMenu.addItem(withTitle:"退出 LightSnap", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
-let editMenu=mainMenu.sub("编辑")
-for (title,sel,key) in [("剪切","cut:","x"),("复制","copy:","c"),("粘贴","paste:","v"),("全选","selectAll:","a")] {
-    editMenu.addItem(withTitle:title,action:NSSelectorFromString(sel),keyEquivalent:key)
+func makeMainMenu() -> NSMenu {
+    let mainMenu=NSMenu()
+    let appMenu = mainMenu.sub("LightSnap")
+    let settingsItem = Item(tr("设置…","Settings…")) { hub.showSettings() }
+    settingsItem.keyEquivalent = ","
+    appMenu.addItem(settingsItem)
+    appMenu.addItem(withTitle:tr("关闭窗口","Close Window"), action:#selector(NSWindow.performClose(_:)), keyEquivalent:"w")
+    appMenu.addItem(.separator())
+    appMenu.addItem(withTitle:tr("退出 LightSnap","Quit LightSnap"), action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
+    let editMenu=mainMenu.sub(tr("编辑","Edit"))
+    for (title,sel,key) in [(tr("剪切","Cut"),"cut:","x"),(tr("复制","Copy"),"copy:","c"),(tr("粘贴","Paste"),"paste:","v"),(tr("全选","Select All"),"selectAll:","a")] {
+        editMenu.addItem(withTitle:title,action:NSSelectorFromString(sel),keyEquivalent:key)
+    }
+    return mainMenu
 }
-app.mainMenu=mainMenu
+app.mainMenu=makeMainMenu()
 app.run()

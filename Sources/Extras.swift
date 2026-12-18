@@ -29,35 +29,74 @@ func decorate(_ img:CGImage,_ shell:Bool)->CGImage {
         ctx.draw(img,in:r)
     }
 }
+private struct ReadingProgress: View {
+    @AppStorage(AppLanguage.key) private var language: AppLanguage = .system
+    var body: some View {
+        ProgressView(tr("正在本机识别…", "Recognizing text on this Mac…"))
+            .frame(width: 640, height: 430)
+            .environment(\.locale, language.locale)
+    }
+}
+
 struct Reader:View {
+    @AppStorage(AppLanguage.key) private var language: AppLanguage = .system
     @State var content:String
     @State var config:TranslationSession.Configuration?
     @State var result=""
+    @State private var translating = false
+    @State private var translationError: String?
+
+    @ViewBuilder private var textActions: some View {
+        SwiftUI.Button(tr("复制文字", "Copy Text")) { copyText(content) }
+            .keyboardShortcut(.defaultAction).disabled(content.isEmpty)
+        SwiftUI.Button(tr("去掉换行", "Remove Line Breaks")) { content=content.replacingOccurrences(of:"\n",with:" ") }
+        SwiftUI.Button(tr("继续截图", "New Capture")) { hub.ocrWindow?.orderOut(nil);hub.capture("select") }
+    }
+    private var translationActions: some View {
+        ForEach(["zh-Hans","en"],id:\.self){lang in
+            SwiftUI.Button(lang=="en" ? tr("译成英语", "To English") : tr("译成中文", "To Chinese")){
+                result=""
+                translationError=nil
+                translating=true
+                if config?.target == Locale.Language(identifier:lang) {config?.invalidate()}
+                else {config = .init(source:nil,target:Locale.Language(identifier:lang))}
+            }
+            .disabled(translating || content.isEmpty)
+        }
+    }
+
     var body:some View {
         VStack(alignment:.leading,spacing:14){
-            Text("文字识别").font(.title2.bold())
+            Text(tr("文字识别", "Recognized Text")).font(.title2.bold())
             TextEditor(text:$content).font(.system(size:15)).padding(7).background(Color(nsColor:.textBackgroundColor)).cornerRadius(9)
-            HStack {
-                SwiftUI.Button("复制文字"){copyText(content)}.keyboardShortcut(.defaultAction)
-                SwiftUI.Button("去掉换行"){content=content.replacingOccurrences(of:"\n",with:" ")}
-                SwiftUI.Button("继续截图"){hub.ocrWindow?.orderOut(nil);hub.capture("select")}
-                Spacer()
-                ForEach(["zh-Hans","en"],id:\.self){lang in
-                    SwiftUI.Button(lang=="en" ? "译成英语" : "译成中文"){
-                        result="翻译中…"
-                        if config?.target == Locale.Language(identifier:lang) {config?.invalidate()}
-                        else {config = .init(source:nil,target:Locale.Language(identifier:lang))}
+                .overlay(alignment:.topLeading) {
+                    if content.isEmpty {
+                        Text(tr("没有识别到文字或二维码。", "No text or QR codes found."))
+                            .foregroundStyle(.secondary).padding(12).allowsHitTesting(false)
                     }
                 }
+            ViewThatFits(in: .horizontal) {
+                HStack { textActions; Spacer(); translationActions }
+                VStack(alignment: .leading) {
+                    HStack { textActions }
+                    HStack { translationActions }
+                }
             }
-            if !result.isEmpty {
+            if translating {
+                ProgressView(tr("翻译中…", "Translating…")).controlSize(.small)
+            } else if let translationError {
+                Text(tr("无法翻译。请检查语言包和原文语言。\n", "Check the source language and installed language packs.\n") + translationError)
+                    .foregroundStyle(.secondary)
+            } else if !result.isEmpty {
                 TextEditor(text:$result).font(.system(size:15)).padding(7)
-                SwiftUI.Button("复制翻译"){copyText(result)}
+                SwiftUI.Button(tr("复制翻译", "Copy Translation")){copyText(result)}
             }
         }.padding(20).frame(minWidth:560,minHeight:340)
+        .environment(\.locale, language.locale)
         .translationTask(config){session in
             do {result=try await session.translate(content).targetText}
-            catch {result="无法翻译。请检查语言包和原文语言。\n"+error.localizedDescription}
+            catch {translationError=error.localizedDescription}
+            translating=false
         }
     }
 }
@@ -72,8 +111,8 @@ extension Hub {
     }
     func recognize(_ img:CGImage){
         let p=NSWindow(contentRect:CGRect(x:0,y:0,width:640,height:430),styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
-        p.isReleasedWhenClosed=false;p.title="LightSnap   ·   识别与翻译"
-        p.contentView=NSHostingView(rootView:ProgressView("正在本机识别…").frame(width:640,height:430))
+        p.isReleasedWhenClosed=false;p.title=tr("LightSnap   ·   识别与翻译","LightSnap   ·   Text & Translation")
+        p.contentView=NSHostingView(rootView:ReadingProgress())
         ocrWindow?.close();ocrWindow=p;p.center();NSApp.activate();p.makeKeyAndOrderFront(nil)
         DispatchQueue.global(qos:.userInitiated).async {
             var text="",codes=[String](),lines=[String]()
@@ -96,7 +135,6 @@ extension Hub {
                     }
                 }
                 text=(codes+lines).joined(separator:"\n")
-                if text.isEmpty {text="没有识别到文字或二维码。"}
             }catch{text=error.localizedDescription}
             let output=text
             DispatchQueue.main.async {p.contentView=NSHostingView(rootView:Reader(content:output))}

@@ -29,6 +29,19 @@ func makePanel(_ rect:CGRect, _ clickThrough:Bool=false)->KeyPanel {
     return p
 }
 
+private extension DesktopTargets.Kind {
+    var clickHint: String {
+        let target: String
+        switch self {
+        case .menu: target = "menu bar"
+        case .dock: target = "Dock"
+        case .window: target = "window"
+        case .screen: target = "full screen"
+        }
+        return tr("单击选取" + rawValue, "Click for \(target)")
+    }
+}
+
 final class Canvas:NSView,NSTextFieldDelegate {
     var image:CGImage!
     var screen:NSScreen!
@@ -123,8 +136,16 @@ final class Canvas:NSView,NSTextFieldDelegate {
         ctx.draw(image.cropping(to:CGRect(origin:pixel,size:CGSize(width:1,height:1)))!,in:CGRect(x:0,y:0,width:1,height:1))
         let p=ctx.data!.assumingMemoryBound(to:UInt8.self)
         let c=NSColor(srgbRed:CGFloat(p[0])/255,green:CGFloat(p[1])/255,blue:CGFloat(p[2])/255,alpha:1)
-        let names=["红","橙","黄","黄绿","绿","青绿","青","天蓝","蓝","紫","品红","玫红","红"]
-        let name=c.saturationComponent<0.09 ? (c.brightnessComponent<0.12 ? "黑" : c.brightnessComponent>0.92 ? "白" : "灰") : names[Int((c.hueComponent*12).rounded())]
+        let name: String
+        if c.saturationComponent < 0.09 {
+            name = c.brightnessComponent < 0.12 ? tr("黑","Black")
+                : c.brightnessComponent > 0.92 ? tr("白","White") : tr("灰","Gray")
+        } else {
+            let names = AppLanguage.isEnglish
+                ? ["Red","Orange","Yellow","Lime","Green","Mint","Cyan","Azure","Blue","Violet","Magenta","Rose","Red"]
+                : ["红","橙","黄","黄绿","绿","青绿","青","天蓝","蓝","紫","品红","玫红","红"]
+            name = names[Int((c.hueComponent*12).rounded())]
+        }
         return (c,String(format:"#%02X%02X%02X",Int(p[0]),Int(p[1]),Int(p[2])),"\(p[0]), \(p[1]), \(p[2])",name)
     }
     func loupe(){
@@ -153,8 +174,9 @@ final class Canvas:NSView,NSTextFieldDelegate {
         ctx.setStrokeColor(NSColor.white.cgColor); ctx.setLineWidth(1.5); ctx.stroke(dot)
         ctx.restoreGState()
         roundBox(CGRect(x:x+10,y:y+32,width:18,height:18),4,c)
-        label("H  "+hex,x+35,y+33,13,.white,true)
-        label(name,x+129,y+33,11,aqua)
+        label("H  "+hex,x+35,y+33,12,.white,true)
+        let nameWidth = (name as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:11,weight:.medium)]).width
+        label(name,area.maxX-ceil(nameWidth),y+33,11,aqua)
         label("R  "+rgb,x+11,y+10,12,.white,true)
     }
     override func draw(_ dirtyRect:NSRect) {
@@ -210,12 +232,17 @@ final class Canvas:NSView,NSTextFieldDelegate {
         }
         if active && (selection.isEmpty || action=="new" || action=="resize") {
             loupe()
-            let hint = action.isEmpty ? "单击选取" + hover.kind.rawValue : "松开确认"
-            let help=group.isEmpty ? "拖动框选   ·   \(hint)   ·   ⇧ 多选   ·   D 上次区域   ·   Esc 退出" : "已选 \(group.count) 个窗口   ·   ⇧ 继续选择   ·   回车合成"
+            let hint = action.isEmpty ? hover.kind.clickHint : tr("松开确认","Release to select")
+            let help = group.isEmpty
+                ? tr("拖动框选   ·   \(hint)   ·   ⇧ 多选   ·   D 上次区域   ·   Esc 退出",
+                     "Drag to select   ·   \(hint)   ·   ⇧ Multi-select   ·   D Last area   ·   Esc Cancel")
+                : tr("已选 \(group.count) 个窗口   ·   ⇧ 继续选择   ·   回车合成",
+                     "Selected windows: \(group.count)   ·   ⇧ Select more   ·   Return to combine")
             let y=pointer.y<max(100, safe.minY+76) ? safe.maxY-48 : safe.minY+23
-            roundBox(CGRect(x:bounds.midX-202,y:y,width:404,height:33),16,coal)
-            let t=help as NSString
-            label(help,bounds.midX-t.size(withAttributes:[.font:NSFont.systemFont(ofSize:12,weight:.medium)]).width/2,y+9)
+            let width = ceil((help as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12,weight:.medium)]).width)
+            let x = (bounds.midX-width/2).rounded()
+            roundBox(CGRect(x:x-16,y:y,width:width+32,height:33),16,coal)
+            label(help,x,y+9)
         }
     }
     func refresh(){
@@ -230,19 +257,19 @@ final class Canvas:NSView,NSTextFieldDelegate {
             bar.add(Button("",icon,name+"  "+key){[weak self] in self?.choose(t)},30,tool==t)
         }
         bar.split()
-        bar.add(Button("","arrow.uturn.backward","撤销  ⌘Z"){[weak self] in self?.history(false)}).isEnabled = !undo.isEmpty
+        bar.add(Button("","arrow.uturn.backward",tr("撤销  ⌘Z","Undo  ⌘Z")){[weak self] in self?.history(false)}).isEnabled = !undo.isEmpty
         if !editing {
-            bar.add(Button(" 长截图","scroll","长截图  S"){[weak self] in self?.finish("scroll")},77).contentTintColor=aqua
-            bar.add(Button("","video","录制选区"){[weak self] in self?.finish("movie")})
+            bar.add(Button(tr(" 长截图"," Scroll"),"scroll",tr("长截图  S","Scrolling Capture  S")){[weak self] in self?.finish("scroll")},77).contentTintColor=aqua
+            bar.add(Button("","video",tr("录制选区","Record Selection")){[weak self] in self?.finish("movie")})
         }
-        bar.add(Button("","text.viewfinder","识别 / 翻译  O"){[weak self] in self?.finish("ocr")})
-        bar.add(Button("","pin","贴图  P"){[weak self] in self?.finish("pin")})
-        bar.add(Button("","square.and.arrow.down","保存  空格  /  另存为  ⌘S"){[weak self] in self?.finish("save")})
+        bar.add(Button("","text.viewfinder",tr("识别 / 翻译  O","Recognize & Translate Text  O")){[weak self] in self?.finish("ocr")})
+        bar.add(Button("","pin",tr("贴图  P","Pin  P")){[weak self] in self?.finish("pin")})
+        bar.add(Button("","square.and.arrow.down",tr("保存  空格  /  另存为  ⌘S","Save  Space  /  Save As  ⌘S")){[weak self] in self?.finish("save")})
         bar.split()
-        bar.add(Button("","xmark","取消  Esc"){hub.cancel()})
-        bar.add(Button(" 复制","checkmark","复制  ↩"){[weak self] in self?.finish("copy")},66,true)
+        bar.add(Button("","xmark",tr("取消  Esc","Cancel  Esc")){hub.cancel()})
+        bar.add(Button(tr("复制","Copy"),"checkmark",tr("复制  ↩","Copy  ↩")){[weak self] in self?.finish("copy")},78,true)
         if editing {
-            bar.add(Button("",zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass","切换原始比例 / 适应屏幕（会合并标注）"){[weak self] in
+            bar.add(Button("",zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass",tr("切换原始比例 / 适应屏幕（会合并标注）","Toggle Actual Size / Fit to Screen (flattens annotations)")){[weak self] in
                 guard let self else {return}
                 self.scaleEditor(self.zoomed ? 1 : CGFloat(self.image.width)/self.fit.width)
             })
@@ -257,13 +284,13 @@ final class Canvas:NSView,NSTextFieldDelegate {
         if tool != .move {
             colors=Bar()
             for i in palette.indices {
-                let b=colors.add(Button("","circle.fill","颜色"){[weak self] in self?.tone=i;self?.refresh()},25)
+                let b=colors.add(Button("","circle.fill",tr("颜色","Color")){[weak self] in self?.tone=i;self?.refresh()},25)
                 b.contentTintColor=palette[i]
                 if i==tone {b.layer?.borderWidth=1;b.layer?.borderColor=NSColor.white.cgColor}
             }
             colors.split()
             for n:CGFloat in [2,4,7,11] {
-                let b=colors.add(Button("","circle.fill","线宽 \(Int(n))"){[weak self] in self?.width=n;self?.refresh()},27,n==width)
+                let b=colors.add(Button("","circle.fill",tr("线宽 \(Int(n))","Line Width \(Int(n))")){[weak self] in self?.width=n;self?.refresh()},27,n==width)
                 b.image=b.image?.withSymbolConfiguration(.init(pointSize:4+n,weight:.regular))
             }
             colors.setFrameOrigin(CGPoint(x:x+4,y:y+(!editing && above && !below ? 47 : -47)))
@@ -287,8 +314,8 @@ final class Canvas:NSView,NSTextFieldDelegate {
         f.font=mark.captionFont
         f.bezelStyle = .roundedBezel
         f.usesSingleLineMode=true
-        f.placeholderString="添加说明（可选）"
-        f.setAccessibilityLabel("序号 \(mark.text) 的说明")
+        f.placeholderString=tr("添加说明（可选）","Optional caption")
+        f.setAccessibilityLabel(tr("序号 \(mark.text) 的说明","Caption for step \(mark.text)"))
         f.target=self; f.action=#selector(entered); f.delegate=self
         stepEditing=(i,isNew)
         field=f
@@ -384,7 +411,7 @@ final class Canvas:NSView,NSTextFieldDelegate {
                 let f=NSTextField(frame:CGRect(x:start.x,y:start.y,width:max(70,min(390,bounds.maxX-start.x)),height:24+width*3))
                 f.font = .systemFont(ofSize:12+width*3,weight:.semibold)
                 f.textColor=palette[tone]
-                f.placeholderString="输入文字，回车确认"
+                f.placeholderString=tr("输入文字，回车确认","Type, then press Return")
                 f.target=self;f.action=#selector(entered);f.delegate=self
                 field=f;addSubview(f);window?.makeFirstResponder(f);return
             } else {

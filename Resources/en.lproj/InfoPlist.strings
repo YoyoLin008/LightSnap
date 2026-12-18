@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "LightSnap uses the microphone when you choose to record microphone audio.";
+"NSScreenCaptureUsageDescription" = "LightSnap reads your screen when you start a screenshot, scrolling capture or recording.";

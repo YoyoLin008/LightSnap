@@ -16,6 +16,7 @@ fi
 app="$out/LightSnap.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 cp Info.plist "$app/"
+cp -R Resources/*.lproj "$app/Resources/"
 swiftc "${flags[@]}" -O -whole-module-optimization Sources/*.swift -o "$app/MacOS/LightSnap"
 if [ ! -e "$app/Resources/AppIcon.icns" ]; then
   swiftc "${flags[@]}" Icon.swift -o "$tmp/icon"

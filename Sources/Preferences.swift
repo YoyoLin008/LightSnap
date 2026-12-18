@@ -1,8 +1,19 @@
 import SwiftUI
 import ServiceManagement
 
-enum SettingsPage: String, CaseIterable {
-    case capture = "截图与保存", scroll = "长截图与贴图", color = "取色", video = "录屏与录音", keys = "快捷键", general = "通用"
+enum SettingsPage: CaseIterable {
+    case capture, scroll, color, video, keys, general
+
+    var title: String {
+        switch self {
+        case .capture: return tr("截图与保存", "Capture & Save")
+        case .scroll: return tr("长截图与贴图", "Scrolling & Pins")
+        case .color: return tr("取色", "Color Picker")
+        case .video: return tr("录屏与录音", "Recording")
+        case .keys: return tr("快捷键", "Shortcuts")
+        case .general: return tr("通用", "General")
+        }
+    }
     var symbol: String {
         switch self {
         case .capture: return "viewfinder"
@@ -18,6 +29,15 @@ enum SettingsPage: String, CaseIterable {
 final class SettingsState: ObservableObject {
     @Published var page = SettingsPage.capture {
         didSet { if page != .keys { endShortcutEntry() } }
+    }
+    @Published var language = AppLanguage.current {
+        didSet {
+            guard language != oldValue else { return }
+            endShortcutEntry()
+            shortcutProblem = ""
+            AppLanguage.current = language
+            hub.languageDidChange()
+        }
     }
     @Published var shortcut = CaptureShortcut.standard
     @Published var hotStatus: Int32 = -1
@@ -49,7 +69,7 @@ final class SettingsState: ObservableObject {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.directoryURL = destination
-        panel.prompt = "选用此文件夹"
+        panel.prompt = tr("选用此文件夹", "Choose Folder")
         panel.beginSheetModal(for: window) { response in
             if response == .OK, let url = panel.url {
                 prefs.set(url, forKey: "folder")
@@ -67,7 +87,7 @@ extension Hub {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 842, height: 610),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
-            w.title = "LightSnap 设置"
+            w.title = tr("LightSnap 设置", "LightSnap Settings")
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
             w.isReleasedWhenClosed = false
@@ -100,15 +120,15 @@ struct SettingsView: View {
             Divider()
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text(state.page.rawValue).font(.system(size: 24, weight: .bold))
+                    Text(state.page.title).font(.system(size: 24, weight: .bold))
                     Spacer()
                     if state.recording {
-                        SwiftUI.Button("停止录制") { hub.movie?.stop(); hub.mic?.stop() }.tint(.red)
+                        SwiftUI.Button(tr("停止录制", "Stop Recording")) { hub.movie?.stop(); hub.mic?.stop() }.tint(.red)
                     } else if !state.authorized {
-                        SwiftUI.Button("开启录屏权限") { hub.permission() }
+                        SwiftUI.Button(tr("开启录屏权限", "Allow Screen Recording")) { hub.permission() }
                             .buttonStyle(.borderedProminent)
                     } else {
-                        Label("更改自动保存", systemImage: "checkmark.circle")
+                        Label(tr("更改自动保存", "Changes saved automatically"), systemImage: "checkmark.circle")
                             .font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                 }.frame(maxWidth: 648).padding(.horizontal, 31)
@@ -132,6 +152,8 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(scheme == .dark ? Color(white: 0.12) : Color(red: 0.967, green: 0.971, blue: 0.982))
         }
+        .id(state.language)
+        .environment(\.locale, state.language.locale)
         .tint(blue)
         .ignoresSafeArea()
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
@@ -144,29 +166,29 @@ struct SettingsView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 42, height: 42)
                 Text("LightSnap").font(.system(size: 20, weight: .bold, design: .rounded))
-            }.padding(.leading, 1).padding(.bottom, 14)
+            }.padding(.leading, 1).padding(.bottom, 10)
             SwiftUI.Button { hub.capture("select") } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "camera.viewfinder").font(.system(size: 16))
-                    Text("开始截图").fontWeight(.semibold).fixedSize()
-                    Spacer()
+                    Text(tr("开始截图", "Start Capture")).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
                     if state.hotStatus == 0 && hub.movie == nil { Text(state.shortcut.title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.65).opacity(0.9) }
                 }.padding(.horizontal, 13).frame(height: 39).foregroundStyle(.white)
                     .background(blue.gradient, in: RoundedRectangle(cornerRadius: 10))
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain).padding(.bottom, 17)
+            }.buttonStyle(.plain).padding(.bottom, 12)
             ForEach(SettingsPage.allCases, id: \.self) { page in
                 let selected = state.page == page
                 SwiftUI.Button { state.page = page } label: {
                     HStack(spacing: 11) {
                         Image(systemName: page.symbol).font(.system(size: 15, weight: .medium)).frame(width: 20)
-                        Text(page.rawValue).font(.system(size: 14, weight: selected ? .semibold : .regular))
+                        Text(page.title).font(.system(size: 14, weight: selected ? .semibold : .regular))
                         Spacer()
-                    }.padding(.horizontal, 12).frame(height: 37)
+                    }.padding(.horizontal, 12).frame(height: 35)
                         .foregroundStyle(selected ? (scheme == .dark ? Color.cyan : blue) : Color.primary)
                         .background(selected ? blue.opacity(0.13) : Color.primary.opacity(hover == page ? 0.05 : 0),
                                     in: RoundedRectangle(cornerRadius: 9))
@@ -175,16 +197,26 @@ struct SettingsView: View {
                     .accessibilityAddTraits(selected ? [.isSelected] : [])
                     .onHover { over in hover = over ? page : nil }
             }
-            Spacer(minLength: 10)
-            Divider().padding(.bottom, 7)
+            Spacer(minLength: 6)
+            Divider().padding(.bottom, 6)
             SwiftUI.Button { hub.openImage() } label: {
-                Label("编辑图片…", systemImage: "photo").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                Label(tr("编辑图片…", "Edit Image…"), systemImage: "photo").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).padding(.horizontal, 11).padding(.vertical, 4)
             SwiftUI.Button { NSWorkspace.shared.open(state.destination) } label: {
-                Label("打开保存文件夹", systemImage: "folder").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                Label(tr("打开保存文件夹", "Open Save Folder"), systemImage: "folder").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).padding(.horizontal, 11).padding(.vertical, 4)
+            HStack(spacing: 8) {
+                Image(systemName: "globe").foregroundStyle(.secondary).accessibilityHidden(true)
+                Picker(tr("语言", "Language"), selection: $state.language) {
+                    ForEach(AppLanguage.allCases) { language in
+                        Text(language.title).tag(language)
+                    }
+                }.labelsHidden().pickerStyle(.menu)
+            }
+            .help(tr("界面语言", "App Language"))
+            .padding(.horizontal, 10).padding(.top, 5)
         }
-        .padding(.horizontal, 16).padding(.top, 40).padding(.bottom, 20)
+        .padding(.horizontal, 16).padding(.top, 36).padding(.bottom, 14)
         .frame(width: 212)
         .background(scheme == .dark ? Color(white: 0.155) : Color(red: 0.922, green: 0.935, blue: 0.958))
     }
@@ -288,35 +320,36 @@ private struct CaptureSettings: View {
     @AppStorage("round") var rounded = false
     @AppStorage("both") var both = false
     var body: some View {
-        GroupBoxView("图片外观") {
+        GroupBoxView(tr("图片外观", "Image Appearance")) {
             HStack(spacing: 22) {
                 VStack(spacing: 10) {
                     Landscape().frame(width: 154, height: 94)
                         .clipShape(RoundedRectangle(cornerRadius: rounded ? 12 : 0))
                         .shadow(color: .black.opacity(rounded ? 0.32 : 0), radius: 6, y: 4)
-                    Text("示例  ·  \(format.uppercased())  ·  \(half ? "720 × 450" : "1440 × 900")")
+                    Text("\(tr("示例", "Preview"))  ·  \(format.uppercased())  ·  \(half ? "720 × 450" : "1440 × 900")")
                         .font(.system(size: 11.5, weight: .medium, design: .rounded)).foregroundStyle(.secondary)
-                }.padding(.vertical, 12).accessibilityLabel("截图效果示例")
+                        .lineLimit(1).minimumScaleFactor(0.85).frame(width: 154)
+                }.padding(.vertical, 12).accessibilityLabel(tr("截图效果示例", "Screenshot preview"))
                 VStack(spacing: 0) {
-                    SettingRow("文件格式") {
-                        Picker("文件格式", selection: $format) {
+                    SettingRow(tr("文件格式", "File format")) {
+                        Picker(tr("文件格式", "File format"), selection: $format) {
                             ForEach(["png","jpg","heic","tiff","pdf"], id: \.self) { Text($0.uppercased()).tag($0) }
                         }.frame(width: 118)
                     }
                     Divider()
-                    SettingRow("保存尺寸") {
-                        Picker("保存尺寸", selection: $half) {
-                            Text("原始尺寸").tag(false)
-                            Text("缩小一半").tag(true)
+                    SettingRow(tr("保存尺寸", "Image size")) {
+                        Picker(tr("保存尺寸", "Image size"), selection: $half) {
+                            Text(tr("原始尺寸", "Original")).tag(false)
+                            Text(tr("缩小一半", "Half size")).tag(true)
                         }.frame(width: 118)
                     }
                     Divider()
-                    option("添加圆角和阴影", $rounded)
+                    option(tr("添加圆角和阴影", "Rounded corners and shadow"), $rounded)
                 }
             }.padding(.vertical, 7)
         }
-        GroupBoxView("保存方式") {
-            SettingRow("保存位置", "截图、录屏和录音都保存在这里") {
+        GroupBoxView(tr("保存方式", "Saving")) {
+            SettingRow(tr("保存位置", "Save to"), tr("截图、录屏和录音都保存在这里", "For screenshots and recordings")) {
                 HStack(spacing: 9) {
                     SwiftUI.Button { NSWorkspace.shared.open(state.destination) } label: {
                         HStack(spacing: 6) {
@@ -325,22 +358,22 @@ private struct CaptureSettings: View {
                                 .lineLimit(1).truncationMode(.middle)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain).help(state.destination.path).frame(maxWidth: 130, alignment: .trailing)
-                    SwiftUI.Button("更改…") { state.chooseFolder() }
+                    SwiftUI.Button(tr("更改…", "Change…")) { state.chooseFolder() }
                 }
             }
             Divider()
-            option("同时复制和保存", $both, both ? "回车或空格都会复制图片并保存文件" : "回车复制到剪贴板，空格保存为文件")
+            option(tr("同时复制和保存", "Copy and save together"), $both, both ? tr("回车或空格都会复制图片并保存文件", "Return and Space both copy the image and save a file.") : tr("回车复制到剪贴板，空格保存为文件", "Press Return to copy or Space to save a file."))
         }
-        HStack(spacing: 8) {
-            keyCap("↩").accessibilityLabel("回车"); Text(both ? "复制并保存" : "复制")
+        HStack(spacing: 6) {
+            keyCap("↩").accessibilityLabel(tr("回车", "Return")); Text(both ? tr("复制并保存", "Copy & Save") : tr("复制", "Copy"))
             Spacer()
-            keyCap("空格"); Text(both ? "复制并保存" : "保存")
+            keyCap(tr("空格", "Space")); Text(both ? tr("复制并保存", "Copy & Save") : tr("保存", "Save"))
             Spacer()
-            keyCap("⌘ S"); Text("另存为")
+            keyCap("⌘ S"); Text(tr("另存为", "Save As"))
             Spacer()
-            keyCap("Esc"); Text("取消")
-        }.padding(.horizontal, 4).foregroundStyle(.secondary)
-        hint("cursorarrow.click", "移动鼠标可以选中窗口、菜单栏或程序坞。在桌面空白处单击可选中整块屏幕。")
+            keyCap("Esc"); Text(tr("取消", "Cancel"))
+        }.lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 4).foregroundStyle(.secondary)
+        hint("cursorarrow.click", tr("移动鼠标可以选中窗口、菜单栏或程序坞。在桌面空白处单击可选中整块屏幕。", "Move the pointer over a window, the menu bar, or the Dock to select it. Click an empty spot on the desktop to select the entire screen."))
     }
 }
 
@@ -349,7 +382,7 @@ private struct ScrollSettings: View {
     @AppStorage("pinOpacity") var opacity = 100.0
     @AppStorage("pinRound") var rounded = false
     var body: some View {
-        GroupBoxView("贴图") {
+        GroupBoxView(tr("贴图", "Pinned Images")) {
             HStack(spacing: 22) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10).fill(.primary.opacity(0.05))
@@ -357,29 +390,29 @@ private struct ScrollSettings: View {
                         .opacity(opacity / 100).padding(12)
                 }.frame(width: 156, height: 108)
                 VStack(spacing: 0) {
-                    SettingRow("初始不透明度") {
+                    SettingRow(tr("初始不透明度", "Default opacity")) {
                         Text("\(Int(opacity))%").monospacedDigit().foregroundStyle(.secondary)
                     }
-                    Slider(value: Binding(get: { opacity }, set: { opacity = $0.rounded() }), in: 10...100).accessibilityLabel("初始不透明度")
+                    Slider(value: Binding(get: { opacity }, set: { opacity = $0.rounded() }), in: 10...100).accessibilityLabel(tr("初始不透明度", "Default opacity"))
                         .padding(.bottom, 10)
                     Divider()
-                    option("圆角贴图", $rounded)
+                    option(tr("圆角贴图", "Rounded corners"), $rounded)
                 }
             }.padding(.vertical, 8)
         }
-        hint("pin", "框选后按 P 贴图。鼠标移入贴图时，可以点左上角的 × 关闭，或拖动底部滑条单独调节不透明度。")
-        GroupBoxView("长截图") {
-            SettingRow("自动滚动速度") {
-                Picker("自动滚动速度", selection: $pace) {
-                    Text("慢").tag("slow")
-                    Text("标准").tag("normal")
-                    Text("快").tag("fast")
+        hint("pin", tr("框选后按 P 贴图。鼠标移入贴图时，可以点左上角的 × 关闭，或拖动底部滑条单独调节不透明度。", "Press P to pin a selection. Hover over a pin to adjust its opacity with the bottom slider or click × at the top left to close it."))
+        GroupBoxView(tr("长截图", "Scrolling Capture")) {
+            SettingRow(tr("自动滚动速度", "Auto-scroll speed")) {
+                Picker(tr("自动滚动速度", "Auto-scroll speed"), selection: $pace) {
+                    Text(tr("慢", "Slow")).tag("slow")
+                    Text(tr("标准", "Normal")).tag("normal")
+                    Text(tr("快", "Fast")).tag("fast")
                 }.pickerStyle(.segmented).frame(width: 195)
             }
             Divider()
-            SettingRow("开始长截图", "在选区内滚动，侧边会显示拼接预览") { keyCap("S") }
+            SettingRow(tr("开始长截图", "Start scrolling capture"), tr("在选区内滚动，侧边会显示拼接预览", "Scroll inside the selection to see a live preview on the side.")) { keyCap("S") }
             Divider()
-            SettingRow("开始或暂停自动滚动", "自动滚动需要辅助功能权限，手动滚动随时可用") { keyCap("再按 S") }
+            SettingRow(tr("开始或暂停自动滚动", "Start or pause auto-scroll"), tr("自动滚动需要辅助功能权限，手动滚动随时可用", "Auto-scroll needs Accessibility access. You can always scroll manually.")) { keyCap(tr("再按 S", "S again")) }
         }
     }
 }
@@ -391,7 +424,7 @@ private struct ColorSettings: View {
         let hex = noHash ? "1369F0" : "#1369F0"
         let rgb = "19, 105, 240"
         let example = formattedColor(template, hex: hex, rgb: rgb)
-        GroupBoxView("取色预览") {
+        GroupBoxView(tr("取色预览", "Color Preview")) {
             HStack(spacing: 22) {
                 RoundedRectangle(cornerRadius: 12).fill(Color(red: 19/255, green: 105/255, blue: 240/255)).frame(width: 115, height: 115)
                 VStack(spacing: 0) {
@@ -399,17 +432,17 @@ private struct ColorSettings: View {
                     Divider()
                     SettingRow("RGB") { Text(rgb).monospaced(); keyCap("R") }
                     Divider()
-                    SettingRow("自定义") { Text(example).monospaced().lineLimit(2); keyCap("Z") }
+                    SettingRow(tr("自定义", "Custom")) { Text(example).monospaced().lineLimit(2); keyCap("Z") }
                 }
             }.padding(.vertical, 7)
         }
-        GroupBoxView("复制格式") {
-            option("复制 HEX 时省略 #", $noHash)
+        GroupBoxView(tr("复制格式", "Copy Format")) {
+            option(tr("复制 HEX 时省略 #", "Omit # when copying HEX"), $noHash)
             Divider()
-            SettingRow("自定义格式", "按 Z 时使用") {
+            SettingRow(tr("自定义格式", "Custom format"), tr("按 Z 时使用", "Used with Z")) {
                 HStack {
                     TextField("rgb({rgb})", text: $template).textFieldStyle(.roundedBorder).frame(width: 197)
-                    Menu("常用格式") {
+                    Menu(tr("常用格式", "Presets")) {
                         ForEach(["rgb({rgb})", "rgba({rgb}, 1)", "{hex}", "color: {hex}", "{hex} · {rgb}"], id: \.self) { value in
                             SwiftUI.Button(value) { template = value }
                         }
@@ -417,7 +450,7 @@ private struct ColorSettings: View {
                 }
             }
         }
-        hint("eyedropper", "开始截图后把鼠标移到想取色的位置，按对应字母就能复制。自定义格式中的 {hex} 和 {rgb} 会自动替换成当前颜色。")
+        hint("eyedropper", tr("开始截图后把鼠标移到想取色的位置，按对应字母就能复制。自定义格式中的 {hex} 和 {rgb} 会自动替换成当前颜色。", "Start a capture, point at a color, then press its shortcut to copy. In custom formats, {hex} and {rgb} stand for the color under the pointer."))
     }
 }
 
@@ -431,36 +464,38 @@ private struct RecordingSettings: View {
     @AppStorage("clicks") var clicks = true
     @AppStorage("gif") var gif = false
     var body: some View {
-        GroupBoxView("画面") {
-            SettingRow("清晰度") {
-                Picker("清晰度", selection: $quality) {
-                    ForEach(["原始","1080p","720p"], id: \.self) { Text($0).tag($0) }
+        GroupBoxView(tr("画面", "Video")) {
+            SettingRow(tr("清晰度", "Resolution")) {
+                Picker(tr("清晰度", "Resolution"), selection: $quality) {
+                    Text(tr("原始", "Original")).tag("原始")
+                    Text("1080p").tag("1080p")
+                    Text("720p").tag("720p")
                 }.pickerStyle(.segmented).frame(width: 224)
             }
             Divider()
-            SettingRow("每秒帧数") {
-                Picker("每秒帧数", selection: $fps) {
+            SettingRow(tr("每秒帧数", "Frames per second")) {
+                Picker(tr("每秒帧数", "Frames per second"), selection: $fps) {
                     ForEach(["15","24","30","60"], id: \.self) { Text($0).tag($0) }
                 }.pickerStyle(.segmented).frame(width: 224)
             }
             Divider()
-            option("显示鼠标指针", $cursor)
+            option(tr("显示鼠标指针", "Show pointer"), $cursor)
             Divider()
-            option("突出显示鼠标点击", $clicks)
+            option(tr("突出显示鼠标点击", "Highlight clicks"), $clicks)
             Divider()
-            option("额外保存为 GIF", $gif, "保留 MP4 原片，导出 GIF 需要安装 ffmpeg")
+            option(tr("额外保存为 GIF", "Also save a GIF"), $gif, tr("保留 MP4 原片，导出 GIF 需要安装 ffmpeg", "Keeps the original MP4. GIF export requires ffmpeg."))
         }
-        GroupBoxView("录屏时的声音") {
-            option("录制系统声音", $audio)
+        GroupBoxView(tr("录屏时的声音", "Audio for Screen Recordings")) {
+            option(tr("录制系统声音", "Record system audio"), $audio)
             Divider()
-            option("使用麦克风", $mic)
+            option(tr("使用麦克风", "Use microphone"), $mic)
         }
         HStack {
-            SwiftUI.Button("录制全屏") { hub.capture("movie") }
-            SwiftUI.Button("仅录系统声音") { hub.capture("sound") }
-            SwiftUI.Button("仅录麦克风") { Microphone.start() }
+            SwiftUI.Button(tr("录制全屏", "Record Full Screen")) { hub.capture("movie") }
+            SwiftUI.Button(tr("仅录系统声音", "System Audio Only")) { hub.capture("sound") }
+            SwiftUI.Button(tr("仅录麦克风", "Microphone Only")) { Microphone.start() }
         }.disabled(state.recording)
-        hint("video", "要录制部分屏幕，先框选再点摄像机。录屏时可用截图快捷键停止，单独录音可从菜单栏停止。")
+        hint("video", tr("要录制部分屏幕，先框选再点摄像机。录屏时可用截图快捷键停止，单独录音可从菜单栏停止。", "To record part of the screen, select an area and click the video camera. Use the capture shortcut to stop screen recording. Stop audio recordings from the menu bar."))
     }
 }
 
@@ -482,27 +517,27 @@ private struct ShortcutSettings: View {
                         shortcuts[tool.rawValue] = key
                     }.disabled(used)
                 }
-            }.frame(width: 61).accessibilityLabel("\(name)快捷键")
+            }.frame(width: 61).accessibilityLabel(tr("\(name)快捷键", "\(name) shortcut"))
         }.frame(height: 35)
     }
     var body: some View {
-        GroupBoxView("常用快捷键") {
+        GroupBoxView(tr("常用快捷键", "Common Shortcuts")) {
             CaptureShortcutRow(state: state)
             Divider()
             HStack(spacing: 7) {
-                keyCap("S"); Text("长截图"); Spacer()
-                keyCap("P"); Text("贴图"); Spacer()
-                keyCap("O"); Text("识别文字"); Spacer()
-                keyCap("Esc"); Text("退出截图")
+                keyCap("S"); Text(tr("长截图", "Scroll")); Spacer()
+                keyCap("P"); Text(tr("贴图", "Pin")); Spacer()
+                keyCap("O"); Text(tr("识别文字", "Read Text")); Spacer()
+                keyCap("Esc"); Text(tr("退出截图", "Cancel"))
             }.padding(.vertical, 11)
         }
-        GroupBoxView("标注工具") {
+        GroupBoxView(tr("标注工具", "Annotation Tools")) {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 35), GridItem(.flexible())], spacing: 2) {
                 ForEach(Tool.allCases, id: \.rawValue) { tool in editKey(tool) }
             }.padding(.vertical, 6)
             Divider()
-            SettingRow("点字母即可修改", "已经分配的按键会显示为灰色") {
-                SwiftUI.Button("恢复默认") {
+            SettingRow(tr("点字母即可修改", "Click a letter to change it"), tr("已经分配的按键会显示为灰色", "Assigned keys are dimmed.")) {
+                SwiftUI.Button(tr("恢复默认", "Reset")) {
                     for tool in Tool.allCases { prefs.removeObject(forKey:"tool." + tool.info.2) }
                     shortcuts = Tool.allCases.map(\.key)
                 }.disabled(shortcuts == Tool.allCases.map { $0.info.2 })
@@ -514,35 +549,35 @@ private struct ShortcutSettings: View {
 private struct GeneralSettings: View {
     @ObservedObject var state: SettingsState
     var body: some View {
-        GroupBoxView("启动") {
-            option("登录时启动 LightSnap", Binding(get: { state.login == .enabled }, set: state.setLogin),
-                   state.login == .requiresApproval ? "需要在系统设置中允许登录项" : "关闭设置窗口后仍可使用全局截图快捷键")
+        GroupBoxView(tr("启动", "Startup")) {
+            option(tr("登录时启动 LightSnap", "Open LightSnap at login"), Binding(get: { state.login == .enabled }, set: state.setLogin),
+                   state.login == .requiresApproval ? tr("需要在系统设置中允许登录项", "Allow LightSnap in Login Items in System Settings.") : tr("关闭设置窗口后仍可使用全局截图快捷键", "The capture shortcut still works when you close Settings."))
         }
-        GroupBoxView("运行状态") {
-            SettingRow("屏幕录制权限", state.authorized ? "已允许截图和录屏" : "在系统设置中允许 LightSnap 读取屏幕") {
+        GroupBoxView(tr("运行状态", "Status")) {
+            SettingRow(tr("屏幕录制权限", "Screen recording access"), state.authorized ? tr("已允许截图和录屏", "Screenshots and screen recording are allowed.") : tr("在系统设置中允许 LightSnap 读取屏幕", "Allow LightSnap to capture your screen in System Settings.")) {
                 if state.authorized {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    Text("已开启").foregroundStyle(.secondary)
+                    Text(tr("已开启", "Enabled")).foregroundStyle(.secondary)
                 } else {
-                    SwiftUI.Button("前往系统设置") { hub.permission() }
+                    SwiftUI.Button(tr("前往系统设置", "Open System Settings")) { hub.permission() }
                 }
             }
             Divider()
-            SettingRow("截图快捷键", state.hotStatus == 0 ? "随时按 \(state.shortcut.title) 开始截图" : "请在「快捷键」中更换组合或重试") {
+            SettingRow(tr("截图快捷键", "Capture shortcut"), state.hotStatus == 0 ? tr("随时按 \(state.shortcut.title) 开始截图", "Press \(state.shortcut.title) anytime to start a capture.") : tr("请在「快捷键」中更换组合或重试", "Choose a new shortcut or try again in Shortcuts.")) {
                 Image(systemName: state.hotStatus == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(state.hotStatus == 0 ? .green : .orange)
-                Text(state.hotStatus == 0 ? "已就绪" : "快捷键冲突").foregroundStyle(.secondary)
+                Text(state.hotStatus == 0 ? tr("已就绪", "Ready") : tr("快捷键冲突", "Shortcut conflict")).foregroundStyle(.secondary)
             }
         }
-        GroupBoxView("关于") {
-            SettingRow("LightSnap " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""), "开源软件 · MIT 许可") {
+        GroupBoxView(tr("关于", "About")) {
+            SettingRow("LightSnap " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""), tr("开源软件 · MIT 许可", "Open source · MIT License")) {
                 HStack {
-                    SwiftUI.Button("使用说明") { hub.showHelp() }
-                    SwiftUI.Button("退出 LightSnap") { NSApp.terminate(nil) }.disabled(state.recording)
+                    SwiftUI.Button(tr("使用说明", "Help")) { hub.showHelp() }
+                    SwiftUI.Button(tr("退出 LightSnap", "Quit LightSnap")) { NSApp.terminate(nil) }.disabled(state.recording)
                 }
             }
         }
-        hint("gearshape", "设置改动自动保存。再次从「应用程序」或 Spotlight 打开 LightSnap，就能回到这里。")
+        hint("gearshape", tr("设置改动自动保存。再次从「应用程序」或 Spotlight 打开 LightSnap，就能回到这里。", "Changes are saved automatically. Open LightSnap from Applications or Spotlight to return to Settings."))
     }
 }
 
@@ -552,7 +587,7 @@ private struct CaptureShortcutRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
-                Text("开始截图").font(.system(size: 13.5, weight: .medium))
+                Text(tr("开始截图", "Start Capture")).font(.system(size: 13.5, weight: .medium))
                 Spacer()
                 SwiftUI.Button {
                     if state.listening { state.endShortcutEntry(); state.shortcutProblem = "" }
@@ -560,35 +595,35 @@ private struct CaptureShortcutRow: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: state.listening ? "keyboard" : "pencil")
-                        Text(state.listening ? (state.heldKeys.isEmpty ? "按下组合键…" : state.heldKeys + " …") : state.shortcut.title)
+                        Text(state.listening ? (state.heldKeys.isEmpty ? tr("按下组合键…", "Press keys…") : state.heldKeys + " …") : state.shortcut.title)
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                     }.padding(.horizontal, 10).frame(minWidth: 110, minHeight: 30)
                         .foregroundStyle(state.listening ? .white : blue)
                         .background(state.listening ? blue : blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                    .accessibilityLabel(state.listening ? "取消录入" : "录入截图快捷键")
+                    .accessibilityLabel(state.listening ? tr("取消录入", "Cancel shortcut entry") : tr("录入截图快捷键", "Set capture shortcut"))
                     .accessibilityValue(state.shortcut.title)
                 if state.listening {
-                    SwiftUI.Button("取消") { state.endShortcutEntry(); state.shortcutProblem = "" }
+                    SwiftUI.Button(tr("取消", "Cancel")) { state.endShortcutEntry(); state.shortcutProblem = "" }
                 } else {
-                    SwiftUI.Button("手动选择") { showChooser = true }
+                    SwiftUI.Button(tr("手动选择", "Choose…")) { showChooser = true }
                         .popover(isPresented: $showChooser) {
                             ShortcutChooser(current: state.shortcut) { key in
                                 showChooser = false
                                 hub.applyShortcut(key)
                             }
                         }
-                    SwiftUI.Button("恢复默认") { hub.applyShortcut(.standard) }
+                    SwiftUI.Button(tr("恢复默认", "Reset")) { hub.applyShortcut(.standard) }
                         .disabled(state.shortcut == .standard && state.hotStatus == 0)
-                        .help("恢复为 " + CaptureShortcut.standard.title)
+                        .help(tr("恢复为 ", "Reset to ") + CaptureShortcut.standard.title)
                 }
             }
             if !state.shortcutProblem.isEmpty {
                 Label(state.shortcutProblem, systemImage: "exclamationmark.triangle")
                     .font(.system(size: 12)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(state.listening ? "按下新组合即可保存。按 Esc 取消。" : "点击蓝色组合键直接录入。录屏时，按同一组合键停止录制。")
+                Text(state.listening ? tr("按下新组合即可保存。按 Esc 取消。", "Press a new shortcut to save it. Press Esc to cancel.") : tr("点击蓝色组合键直接录入。录屏时，按同一组合键停止录制。", "Click the blue shortcut to change it. Use the same shortcut to stop screen recording."))
                     .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }.padding(.vertical, 10)
@@ -612,7 +647,7 @@ private struct ShortcutChooser: View {
     private var proposed: CaptureShortcut { CaptureShortcut(code: code, modifiers: mask) }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("选择截图快捷键").font(.headline)
+            Text(tr("选择截图快捷键", "Choose a Capture Shortcut")).font(.headline)
             HStack(spacing: 6) {
                 ForEach(CaptureShortcut.flags.indices, id: \.self) { i in
                     let flag = CaptureShortcut.flags[i]
@@ -622,20 +657,20 @@ private struct ShortcutChooser: View {
                         .toggleStyle(.button).font(.system(size: 15)).help(["Control","Option","Shift","Command"][i])
                 }
                 Text("+").foregroundStyle(.secondary)
-                Picker("主键", selection: $code) {
+                Picker(tr("主键", "Key"), selection: $code) {
                     ForEach(keys, id: \.self) { key in Text(CaptureShortcut.keyName(key) ?? "").tag(key) }
                 }.labelsHidden().frame(width: 84)
             }
             if !proposed.isValid {
-                Text("请搭配 ⌘、⌥ 或 ⌃，或单独选择功能键。").font(.caption).foregroundStyle(.secondary)
+                Text(tr("请搭配 ⌘、⌥ 或 ⌃，或单独选择功能键。", "Include ⌘, ⌥, or ⌃, or use a function key on its own.")).font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("新快捷键  " + proposed.title).foregroundStyle(.secondary)
+                Text(tr("新快捷键  ", "New shortcut  ") + proposed.title).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
-                SwiftUI.Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                SwiftUI.Button("使用") { apply(proposed) }.keyboardShortcut(.defaultAction).disabled(!proposed.isValid)
+                SwiftUI.Button(tr("取消", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                SwiftUI.Button(tr("使用", "Apply")) { apply(proposed) }.keyboardShortcut(.defaultAction).disabled(!proposed.isValid)
             }
-        }.padding(18).frame(width: 322)
+        }.padding(18).frame(width: 350)
     }
 }
