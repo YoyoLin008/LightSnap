@@ -567,6 +567,13 @@ final class Canvas:NSView,NSTextFieldDelegate {
                 hub.markScale=scale
             }
             hub.live(self,mode)
+        } else if mode == "pin" {
+            // Preserve the actual selection in global AppKit points before
+            // deliver() dismisses the capture panel. Never infer it from pixels.
+            let rect = editing && !bounds.contains(selection) ? fit : selection
+            let global = window?.convertToScreen(convert(rect, to:nil))
+                ?? rect.offsetBy(dx:screen.frame.minX, dy:screen.frame.minY)
+            hub.deliver(output(), mode, screen, pinRect:global)
         } else {hub.deliver(output(),mode,screen)}
     }
 }

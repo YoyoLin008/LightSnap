@@ -3,6 +3,7 @@ import Carbon
 func runTests() {
     desktopTests()
     pinLayoutTests()
+    pinPlacementTests()
     let domain = "org.lightsnap.tests." + UUID().uuidString
     let scratch = UserDefaults(suiteName:domain)!
     defer { scratch.removePersistentDomain(forName:domain) }
@@ -134,4 +135,54 @@ private func pinLayoutTests() {
         }
     }
     print("PASS • pinned image controls at 1× and 2× across landscape, portrait and thin captures")
+}
+
+private func pinPlacementTests() {
+    let lower = PinDisplay(frame: CGRect(x:0, y:0, width:1500, height:1000),
+                           millimeters: CGSize(width:300, height:200))
+    let upper = PinDisplay(frame: CGRect(x:-500, y:1000, width:2400, height:1440),
+                           millimeters: CGSize(width:600, height:360))
+    let unknown = PinDisplay(frame:upper.frame, millimeters:.zero)
+    let rotated = PinDisplay(frame:CGRect(x:0,y:0,width:1440,height:2400),
+                             millimeters:CGSize(width:600,height:360))
+    precondition(unknown.pointsPerMM == nil && rotated.pointsPerMM == upper.pointsPerMM)
+    let pin = PinPlacement(size:CGSize(width:500,height:250), pointsPerMM:lower.pointsPerMM)
+    let grip = CGPoint(x:0.25,y:0.75)
+    var width = pin.size.width
+    func drag(_ y:CGFloat, _ second:PinDisplay) -> CGRect {
+        let point = CGPoint(x:512,y:y)
+        let r = pin.dragged(to:point, grip:grip, displays:[lower,second], currentWidth:width)
+        precondition(abs(r.minX + grip.x * r.width - point.x) < 0.0001)
+        precondition(abs(r.minY + grip.y * r.height - point.y) < 0.0001)
+        precondition(abs(r.width/r.height - 2) < 0.0001)
+        width = r.width
+        return r
+    }
+    for _ in 0..<100 {
+        let dest = drag(1600,upper)
+        precondition(abs(dest.width / upper.pointsPerMM! - 100) < 0.0001)
+        precondition(drag(500,upper).size == pin.size)
+    }
+    for y in 800...1300 {
+        let last = width
+        let image = drag(CGFloat(y),upper)
+        precondition(last - image.width < 1 && image.width <= last + 0.0001)
+    }
+    precondition(drag(1600,unknown).size == pin.size)
+    for screen in [lower,upper] {
+        for size in [CGSize(width:31,height:17), CGSize(width:5,height:300),
+                     CGSize(width:300,height:4), CGSize(width:890,height:380)] {
+            for edge in [screen.frame.minY,screen.frame.maxY - size.height] {
+                let image = CGRect(origin:CGPoint(x:screen.frame.maxX-size.width,y:edge),size:size)
+                let panel = PinPlacement.panel(for:image,in:screen.frame)
+                let bounds = CGRect(origin:.zero,size:panel.size)
+                let local = image.offsetBy(dx:-panel.minX,dy:-panel.minY)
+                let layout = PinLayout(source:size,bounds:bounds,scale:2,picture:local)
+                precondition(screen.frame.contains(panel) && layout.image == local)
+                precondition(bounds.contains(layout.close) && bounds.contains(layout.strip))
+                precondition(!layout.close.intersects(layout.strip))
+            }
+        }
+    }
+    print("PASS • exact pin placement, cursor anchor, physical sizing, smooth crossings and fallback")
 }

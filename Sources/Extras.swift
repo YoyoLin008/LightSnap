@@ -101,13 +101,14 @@ struct Reader:View {
     }
 }
 extension Hub {
-    func pin(_ img:CGImage){
-        let p=Pin(img)
+    func pin(_ img:CGImage, at rect:CGRect? = nil, on display:NSScreen? = nil){
+        let p=Pin(img, at:rect, on:display ?? screen)
         pins.append(p)
         pinLibrary.removeAll{$0===img}
         pinLibrary.insert(img,at:0)
         while pinLibrary.count>18 || (pinLibrary.count>1 && pinLibrary.reduce(0,{$0+$1.width*$1.height})>65_000_000) {pinLibrary.removeLast()}
         p.orderFrontRegardless()
+        p.surface.showPinFeedback()
     }
     func recognize(_ img:CGImage){
         let p=NSWindow(contentRect:CGRect(x:0,y:0,width:640,height:430),styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)

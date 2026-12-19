@@ -275,11 +275,11 @@ final class Hub:NSObject,NSApplicationDelegate,NSMenuDelegate {
             cancel(false);scroll=sc;armEscape();sc.begin()
         }
     }
-    func deliver(_ img:CGImage,_ mode:String,_ s:NSScreen) {
+    func deliver(_ img:CGImage,_ mode:String,_ s:NSScreen, pinRect:CGRect? = nil) {
         cancel(false)
         if mode=="edit" {edit(img,s);return}
         if mode=="ocr" {recognize(img);return}
-        if mode=="pin" {pin(img);cancel();return}
+        if mode=="pin" {pin(img, at:pinRect, on:s);cancel();return}
         let out=prefs.bool(forKey:"round") ? decorate(img,false) : img
         if mode=="copy" || prefs.bool(forKey:"both"){copyImage(out)}
         if mode != "copy" || prefs.bool(forKey:"both") {
