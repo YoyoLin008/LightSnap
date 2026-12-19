@@ -1,6 +1,7 @@
 import Cocoa
 import Carbon
 func runTests() {
+    startupTests()
     desktopTests()
     pinLayoutTests()
     pinPlacementTests()
@@ -88,6 +89,28 @@ func runTests() {
     }
     precondition(pixels(long.render().rows(64,2723))==pixels(doc.rows(64,2723)))
     print("PASS • exact pixels, forward/reverse, duplicate frames, sticky bars, mixed text")
+}
+
+private func startupTests() {
+    let size = CGSize(width: 160, height: 90)
+    let region = CGRect(origin: CGPoint(x: -32, y: -90), size: size)
+    let external = DisplayRegion(id: 3, rect: region, scale: 1)
+    let retina = DisplayRegion(id: 1, rect: region, scale: 2)
+    let single = raster(160, 90) { _ in }
+    let double = raster(320, 180) { _ in }
+    precondition(external.accepts(single) && !external.accepts(double))
+    precondition(retina.accepts(double) && !retina.accepts(single))
+    precondition(!retina.accepts(raster(320, 179) { _ in }))
+    let bounds = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    for (edge, point) in [(CGRectEdge.minYEdge, CGPoint(x: 720, y: 50)),
+                          (.minXEdge, CGPoint(x: 30, y: 420)),
+                          (.maxXEdge, CGPoint(x: 1400, y: 400))] {
+        let visible = bounds.divided(atDistance: 88, from: edge).remainder
+        precondition(DesktopTargets.nearDock(point, bounds: bounds, visible: visible))
+        precondition(DesktopTargets.nearDock(point, bounds: bounds, visible: bounds))
+        precondition(!DesktopTargets.nearDock(CGPoint(x: 720, y: 450), bounds: bounds, visible: visible))
+    }
+    print("PASS • mixed display capture sizes, fallback and deferred Dock hit testing")
 }
 
 private func desktopTests() {

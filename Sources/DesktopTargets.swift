@@ -33,14 +33,28 @@ struct DesktopTargets {
         return CGRect(x: 0, y: display.height - inset, width: display.width, height: inset)
     }
 
-    static func dockRects(_ windows: [SCWindow], displays: [SCDisplay]) async -> [CGDirectDisplayID:CGRect] {
-        let dockWindows = windows.filter {
-            $0.isOnScreen && $0.owningApplication?.bundleIdentifier == "com.apple.dock" &&
-            $0.windowLayer == Int(CGWindowLevelForKey(.dockWindow))
+    static func nearDock(_ point: CGPoint, bounds: CGRect, visible: CGRect) -> Bool {
+        // The reserved area locates the Dock edge, not its precise width.
+        let bottom = visible.minY - bounds.minY
+        let left = visible.minX - bounds.minX, right = bounds.maxX - visible.maxX
+        if bottom > 1 { return point.y <= visible.minY + 32 }
+        if left > 1 { return point.x <= visible.minX + 32 }
+        if right > 1 { return point.x >= visible.maxX - 32 }
+        // A temporarily revealed auto-hidden Dock has no reserved area.
+        return point.y < 180 || min(point.x, bounds.width - point.x) < 180
+    }
+
+    static func dockWindows(_ windows: [SCWindow], on display: SCDisplay) -> [SCWindow] {
+        windows.filter {
+            $0.windowLayer == Int(CGWindowLevelForKey(.dockWindow)) && $0.isOnScreen &&
+            $0.owningApplication?.bundleIdentifier == "com.apple.dock" && $0.frame.intersects(display.frame)
         }
+    }
+
+    static func dockRects(_ windows: [SCWindow], displays: [SCDisplay]) async -> [CGDirectDisplayID:CGRect] {
         var rects = [CGDirectDisplayID:CGRect]()
         for display in displays {
-            let visible = dockWindows.filter { $0.frame.intersects(display.frame) }
+            let visible = dockWindows(windows, on: display)
             guard !visible.isEmpty, !Task.isCancelled else { continue }
             // On recent macOS the Dock surface fills the entire display. Isolate
             // its alpha mask instead of treating the whole bottom strip as a hit.

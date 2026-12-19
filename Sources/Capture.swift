@@ -53,6 +53,36 @@ extension NSScreen {
     }
 }
 
+// The rect API can take a fresh frame without waiting for the window list.
+// Each display needs its own call so a Retina screen keeps its native pixels.
+struct DisplayRegion {
+    let id: CGDirectDisplayID
+    let rect: CGRect
+    let scale: CGFloat
+
+    func accepts(_ image: CGImage) -> Bool {
+        image.width == Int((rect.width * scale).rounded())
+            && image.height == Int((rect.height * scale).rounded())
+    }
+
+    static func snapshots(_ regions: [DisplayRegion]) async -> [CGDirectDisplayID: CGImage] {
+        guard #available(macOS 15.2, *) else { return [:] }
+        return await withTaskGroup(of: (CGDirectDisplayID, CGImage?).self) { group in
+            for region in regions {
+                group.addTask {
+                    guard !Task.isCancelled, !region.rect.isEmpty,
+                          let image = try? await SCScreenshotManager.captureImage(in: region.rect),
+                          region.accepts(image) else { return (region.id, nil) }
+                    return (region.id, image)
+                }
+            }
+            var frames = [CGDirectDisplayID: CGImage]()
+            for await (id, image) in group { frames[id] = image }
+            return frames
+        }
+    }
+}
+
 private struct CaptureTarget {
     let display: SCDisplay
     let screen: NSScreen
@@ -87,14 +117,39 @@ extension Hub {
         previous = NSWorkspace.shared.frontmostApplication
         let start = screen
         armEscape()
-        captureTask = Task { @MainActor in
+        captureTask = Task(priority: .userInitiated) { @MainActor in
             do {
                 // Give AppKit time to remove our menu or settings from the captured frame.
                 if !immediate || hideSettings { try await Task.sleep(nanoseconds: 90_000_000) }
                 try Task.checkCancellation()
-                let list = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                try Task.checkCancellation()
                 let screens = mode == "select" ? NSScreen.screens : [start]
+                let regions = mode == "select" ? screens.compactMap { screen -> DisplayRegion? in
+                    guard let id = screen.captureID else { return nil }
+                    let rect = CGDisplayBounds(id)
+                    guard rect.size == screen.frame.size else { return nil }
+                    return DisplayRegion(id: id, rect: rect, scale: screen.backingScaleFactor)
+                } : []
+                async let fresh = DisplayRegion.snapshots(regions)
+                async let content = SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                // Accept input while the fresh pixels are in flight. These panels
+                // are completely clear until all screens have been captured.
+                var waiting = [CGDirectDisplayID: Canvas]()
+                if mode == "select" {
+                    let views = screens.compactMap { screen -> Canvas? in
+                        guard let id = screen.captureID else { return nil }
+                        let view = Canvas(frame: CGRect(origin: .zero, size: screen.frame.size))
+                        view.screen = screen
+                        view.surface = view.bounds
+                        view.pointer = screen.convertToLocal(NSEvent.mouseLocation)
+                        waiting[id] = view
+                        return view
+                    }
+                    if let active = views.first(where: { $0.screen == start }) ?? views.first {
+                        present(views, active: active)
+                    }
+                }
+                let list = try await content
+                try Task.checkCancellation()
                 let targets = screens.compactMap { screen -> CaptureTarget? in
                     guard let id = screen.captureID,
                           let display = list.displays.first(where: { $0.displayID == id }) else { return nil }
@@ -107,30 +162,42 @@ extension Hub {
                     record(first.display, first.bounds, first.scale, mode == "sound")
                     return
                 }
-                // Freeze all connected screens before ordering any overlays, so none can
-                // capture another panel. Complete in parallel on mixed Retina/1x setups.
-                let displays = targets.map { $0.display }
-                async let dockTask = DesktopTargets.dockRects(list.windows, displays: displays)
+                if !waiting.isEmpty && targets.count != waiting.count {
+                    throw CocoaError(.featureUnsupported)
+                }
+                // Read z-order while the display snapshots finish. The clear
+                // panels have a different window level from selectable windows.
+                let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                    as? [[String:Any]] ?? []
+                let quick = await fresh
+                try Task.checkCancellation()
                 let frames = try await withThrowingTaskGroup(of: (Int, CGImage).self) { group in
-                    for (index, target) in targets.enumerated() {
-                        group.addTask { (index, try await target.snapshot()) }
-                    }
                     var images = [Int:CGImage]()
+                    for (index, target) in targets.enumerated() {
+                        if let image = quick[target.display.displayID] {
+                            images[index] = image
+                        } else {
+                            // macOS 15.0/15.1 and unusual scaled or mirrored displays.
+                            group.addTask { (index, try await target.snapshot()) }
+                        }
+                    }
                     for try await (index, image) in group { images[index] = image }
                     return images
                 }
-                let docks = await dockTask
                 try Task.checkCancellation()
-                let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                    as? [[String:Any]] ?? []
+                // A timed window capture must resolve its target synchronously.
+                let docks = mode == "select" ? [:]
+                    : await DesktopTargets.dockRects(list.windows, displays: [first.display])
+                try Task.checkCancellation()
                 let order = windows.compactMap { $0[kCGWindowNumber as String] as? UInt32 }
                 let available = list.windows.filter {
                     $0.windowLayer == 0 && $0.isOnScreen && $0.frame.width > 32 && $0.frame.height > 32
                 }
-                let wins = order.compactMap { id in available.first { $0.windowID == id } }
+                let byID = Dictionary(available.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+                let wins = order.compactMap { byID[$0] }
                 let canvases = targets.enumerated().compactMap { index, target -> Canvas? in
                     guard let image = frames[index] else { return nil }
-                    let canvas = Canvas(frame: target.bounds)
+                    let canvas = waiting[target.display.displayID] ?? Canvas(frame: target.bounds)
                     canvas.display = target.display
                     canvas.screen = target.screen
                     canvas.image = image
@@ -153,6 +220,13 @@ extension Hub {
                 current.pointer = current.screen.convertToLocal(point)
                 captureTask = nil
                 switch mode {
+                case "select":
+                    followPointer()
+                    diagnostic("overlay")
+                    for canvas in canvases where canvas.window?.isVisible == true {
+                        canvas.beginSelecting(windows: list.windows)
+                    }
+                    return
                 case "full": current.selection = current.bounds
                 case "shell": edit(decorate(current.image, true), current.screen); return
                 case "window":
@@ -189,7 +263,7 @@ extension Hub {
                 p.contentView = canvas
                 p.initialFirstResponder = canvas
                 canvas.refresh()
-                p.display()
+                if canvas.image != nil { p.display() }
                 panels.append(p)
                 if canvas.active { panelWindow = p }
             }
@@ -207,11 +281,11 @@ extension Hub {
             RunLoop.main.add(timer, forMode: .common)
             followTimer = timer
         }
-        diagnostic("overlay")
+        if current.image != nil { diagnostic("overlay") }
     }
 
     func followPointer() {
-        guard let current = panelWindow?.contentView as? Canvas, current.action.isEmpty,
+        guard let current = panelWindow?.contentView as? Canvas, current.action.isEmpty, !current.hasPendingPress,
               current.selection.isEmpty, current.group.isEmpty else { return }
         let point = NSEvent.mouseLocation
         if current.screen.frame.contains(point) {
@@ -246,7 +320,7 @@ extension Hub {
         win.makeKeyAndOrderFront(nil)
         win.makeFirstResponder(canvas)
         NSCursor.crosshair.set()
-        diagnostic("overlay")
+        if canvas.image != nil { diagnostic("overlay") }
         return true
     }
 
@@ -255,7 +329,10 @@ extension Hub {
         followTimer = nil
         panelWindow = nil
         for p in panels {
-            (p.contentView as? Canvas)?.discardWindow()
+            if let canvas = p.contentView as? Canvas {
+                canvas.stopSelecting()
+                canvas.discardWindow()
+            }
             p.orderOut(nil)
         }
         panels.removeAll()

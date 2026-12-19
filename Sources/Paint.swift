@@ -7,9 +7,41 @@ func roundBox(_ r:CGRect,_ radius:CGFloat,_ color:NSColor) {
     color.setFill()
     NSBezierPath(roundedRect:r,xRadius:radius,yRadius:radius).fill()
 }
+// Draw a consistent single line in the overlays' unflipped coordinates.
+// The hover hint can be reused without re-running AppKit text layout for
+// every mouse move or rebuilding its fallback fonts for mixed scripts.
+struct OverlayLine {
+    let text: String
+    private let line: CTLine
+    let width: CGFloat
+    private let baseline: CGFloat
+
+    init(_ text: String, size: CGFloat = 12, color: NSColor = .white, mono: Bool = false) {
+        self.text = text
+        let font = mono ? NSFont.monospacedSystemFont(ofSize: size, weight: .medium)
+                        : NSFont.systemFont(ofSize: size, weight: .medium)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font, NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+        ]
+        line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        width = ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
+        baseline = ceil(-font.descender)
+    }
+
+    func draw(_ x: CGFloat, _ y: CGFloat) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let matrix = ctx.textMatrix
+        ctx.saveGState()
+        ctx.textMatrix = .identity
+        ctx.textPosition = CGPoint(x: x, y: y + baseline)
+        CTLineDraw(line, ctx)
+        ctx.restoreGState()
+        ctx.textMatrix = matrix
+    }
+}
+
 func label(_ text:String,_ x:CGFloat,_ y:CGFloat,_ size:CGFloat=12,_ color:NSColor = .white,_ mono:Bool=false) {
-    let font=mono ? NSFont.monospacedSystemFont(ofSize:size,weight:.medium) : NSFont.systemFont(ofSize:size,weight:.medium)
-    (text as NSString).draw(at:NSPoint(x:x,y:y),withAttributes:[.font:font,.foregroundColor:color])
+    OverlayLine(text, size: size, color: color, mono: mono).draw(x, y)
 }
 func box(_ p:CGPoint,_ q:CGPoint)->CGRect {
     CGRect(x:min(p.x,q.x),y:min(p.y,q.y),width:abs(p.x-q.x),height:abs(p.y-q.y))

@@ -58,6 +58,7 @@ final class Canvas:NSView,NSTextFieldDelegate {
     var editing=false
     var active=true
     private var hoverArea:NSTrackingArea?
+    private var hintLine: OverlayLine?
     var pointer=CGPoint.zero, start=CGPoint.zero, initial=CGRect.zero
     var action="", edge=0, index:Int?
     var marks=[Mark](), undo=[[Mark]](), redo=[[Mark]]()
@@ -95,6 +96,70 @@ final class Canvas:NSView,NSTextFieldDelegate {
     override var acceptsFirstResponder:Bool {true}
     override func acceptsFirstMouse(for event:NSEvent?)->Bool {true}
     var desktop = DesktopTargets()
+    private var dockTask: Task<Void, Never>?
+    private var earlyInput: [(event: NSEvent, point: CGPoint)] = []
+    var hasPendingPress: Bool { earlyInput.contains { $0.event.type == .leftMouseDown } }
+
+    // Dock isolation can take longer than both display snapshots. Normal
+    // region selection and the loupe do not need its alpha mask.
+    func beginSelecting(windows: [SCWindow]) {
+        needsDisplay = true
+        if let display, !DesktopTargets.dockWindows(windows, on: display).isEmpty {
+            dockTask = Task { @MainActor [weak self] in
+                let docks = await DesktopTargets.dockRects(windows, displays: [display])
+                guard !Task.isCancelled, let self else { return }
+                self.dockTask = nil
+                self.desktop.dock = docks[display.displayID]
+                if self.active && self.selection.isEmpty && self.desktop.dock?.contains(self.pointer) == true {
+                    self.needsDisplay = true
+                }
+                self.resumeInput()
+            }
+        }
+        resumeInput()
+    }
+
+    func stopSelecting() {
+        dockTask?.cancel()
+        dockTask = nil
+        earlyInput.removeAll()
+    }
+
+    // Keep only input directed to this overlay. Coalesce a fast drag so
+    // its original press and latest endpoint survive the first frame.
+    private func waitForFrame(_ event: NSEvent) -> Bool {
+        let key = event.type == .keyDown
+        let enter = key && (event.keyCode == 36 || event.keyCode == 76)
+        let point = key ? pointer : location(event)
+        if image != nil && earlyInput.isEmpty {
+            guard dockTask != nil, selection.isEmpty, event.type == .leftMouseDown || enter else { return false }
+            let visible = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
+            guard DesktopTargets.nearDock(point, bounds: bounds, visible: visible) else { return false }
+        }
+        if key && (event.isARepeat || earlyInput.count >= 16) { return true }
+        if event.type == .leftMouseDragged, earlyInput.last?.event.type == .leftMouseDragged {
+            earlyInput.removeLast()
+        }
+        earlyInput.append((event, point))
+        return true
+    }
+
+    private func resumeInput() {
+        let events = earlyInput
+        earlyInput.removeAll()
+        for (event, point) in events {
+            guard window?.isVisible == true else { break }
+            if event.type == .keyDown { pointer = point }
+            switch event.type {
+            case .leftMouseDown: mouseDown(with: event)
+            case .leftMouseDragged: mouseDragged(with: event)
+            case .leftMouseUp: mouseUp(with: event)
+            case .keyDown: keyDown(with: event)
+            default: break
+            }
+        }
+    }
+
     private var clickTarget: DesktopTargets.Target?
     private var clickWindow: SCWindow?
     private var probePoint: CGPoint {
@@ -175,11 +240,12 @@ final class Canvas:NSView,NSTextFieldDelegate {
         ctx.restoreGState()
         roundBox(CGRect(x:x+10,y:y+32,width:18,height:18),4,c)
         label("H  "+hex,x+35,y+33,12,.white,true)
-        let nameWidth = (name as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:11,weight:.medium)]).width
-        label(name,area.maxX-ceil(nameWidth),y+33,11,aqua)
+        let nameLine = OverlayLine(name, size: 11, color: aqua)
+        nameLine.draw(area.maxX - nameLine.width, y + 33)
         label("R  "+rgb,x+11,y+10,12,.white,true)
     }
     override func draw(_ dirtyRect:NSRect) {
+        guard image != nil else { return }
         let ctx=NSGraphicsContext.current!.cgContext
         if editing {NSColor(white:0.105,alpha:1).setFill(); bounds.fill()}
         ctx.saveGState()
@@ -239,10 +305,12 @@ final class Canvas:NSView,NSTextFieldDelegate {
                 : tr("已选 \(group.count) 个窗口   ·   ⇧ 继续选择   ·   回车合成",
                      "Selected windows: \(group.count)   ·   ⇧ Select more   ·   Return to combine")
             let y=pointer.y<max(100, safe.minY+76) ? safe.maxY-48 : safe.minY+23
-            let width = ceil((help as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12,weight:.medium)]).width)
-            let x = (bounds.midX-width/2).rounded()
-            roundBox(CGRect(x:x-16,y:y,width:width+32,height:33),16,coal)
-            label(help,x,y+9)
+            if hintLine?.text != help { hintLine = OverlayLine(help) }
+            if let line = hintLine {
+                let x = (bounds.midX - line.width / 2).rounded()
+                roundBox(CGRect(x:x-16,y:y,width:line.width+32,height:33),16,coal)
+                line.draw(x, y+9)
+            }
         }
     }
     func refresh(){
@@ -385,6 +453,7 @@ final class Canvas:NSView,NSTextFieldDelegate {
     }
     override func mouseDown(with event:NSEvent){
         guard active || hub.focus(self,clicked:true) else {return}
+        if waitForFrame(event) { return }
         let dismissStep=stepEditing != nil || stepDismissal == event.eventNumber
         stepDismissal=nil
         if dismissStep {commit();refresh();return}
@@ -427,6 +496,7 @@ final class Canvas:NSView,NSTextFieldDelegate {
         if !action.isEmpty {refresh()}
     }
     override func mouseDragged(with event:NSEvent){
+        if waitForFrame(event) { return }
         let p=location(event)
         switch action {
         case "new":selection=box(start,p)
@@ -454,6 +524,7 @@ final class Canvas:NSView,NSTextFieldDelegate {
         pointer=p; needsDisplay=true
     }
     override func mouseUp(with event:NSEvent){
+        if waitForFrame(event) { return }
         guard !action.isEmpty else {return}
         if action=="new", selection.width<4, selection.height<4, let target=clickTarget {
             selectAutomatic(target, clickWindow)
@@ -488,6 +559,7 @@ final class Canvas:NSView,NSTextFieldDelegate {
     }
     override func keyDown(with e:NSEvent){
         if e.keyCode==53 {hub.cancel();return}
+        if waitForFrame(e) { return }
         if !action.isEmpty {return}
         let key=e.charactersIgnoringModifiers?.uppercased() ?? ""
         if editing && e.modifierFlags.contains(.command) && ["+","=","-","0"].contains(key) {
@@ -542,9 +614,12 @@ final class Canvas:NSView,NSTextFieldDelegate {
     }
     func output()->CGImage {
         let sub=isolated ?? (editing ? image! : image.cropping(to:region(selection))!)
-        if marks.isEmpty {return sub}
+        // A rect capture can carry a monitor profile. Match the sRGB picker
+        // and previous exports by converting only the selected pixels.
+        if marks.isEmpty && (editing || isolated != nil || sub.colorSpace == srgb) {return sub}
         return raster(sub.width,sub.height) {ctx in
             ctx.draw(sub,in:sub.box)
+            if marks.isEmpty { return }
             if isolated != nil {ctx.clip(to:sub.box,mask:sub)}
             ctx.scaleBy(x:scale,y:scale)
             ctx.translateBy(x:-selection.minX,y:-selection.minY)
