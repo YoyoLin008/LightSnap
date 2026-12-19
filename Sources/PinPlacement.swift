@@ -2,13 +2,15 @@ import AppKit
 
 struct PinDisplay {
     let frame: CGRect
+    let usable: CGRect
     let pointsPerMM: CGFloat?
 
     init(_ screen: NSScreen) {
-        self.init(frame: screen.frame, millimeters: screen.captureID.map(CGDisplayScreenSize) ?? .zero)
+        self.init(frame: screen.frame, usable: screen.visibleFrame, millimeters: screen.captureID.map(CGDisplayScreenSize) ?? .zero)
     }
 
-    init(frame: CGRect, millimeters: CGSize) {
+    init(frame: CGRect, usable: CGRect? = nil, millimeters: CGSize) {
+        self.usable = usable ?? frame
         self.frame = frame
         // AppKit frames are in points. The backing scale only tells us about
         // bitmap resolution. Use diagonals to preserve aspect on rotated screens.
@@ -28,7 +30,7 @@ struct PinDisplay {
 struct PinPlacement {
     static let minimum = CGSize(width: 68, height: 56)
     let size: CGSize
-    let pointsPerMM: CGFloat?
+    let source: PinDisplay
 
     static func panel(for image: CGRect, in screen: CGRect) -> CGRect {
         // Grow only the transparent control area. At the bottom or right
@@ -40,35 +42,44 @@ struct PinPlacement {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
-    func dragged(to pointer: CGPoint, grip: CGPoint, displays: [PinDisplay], currentWidth: CGFloat) -> CGRect {
-        func picture(_ scale: CGFloat) -> CGRect {
-            let w = size.width * scale, h = size.height * scale
-            return CGRect(x: pointer.x - w * grip.x, y: pointer.y - h * grip.y, width: w, height: h)
+    func scale(on target: PinDisplay) -> CGFloat {
+        if target.frame == source.frame { return 1 }
+        let density: CGFloat
+        if let from = source.pointsPerMM, let to = target.pointsPerMM {
+            density = min(1, to / from)
+        } else {
+            density = 1
         }
-        guard let pointsPerMM else { return picture(1) }
+        // A large external selection can exceed the entire laptop screen.
+        // Preserve its aspect and leave some working space around the pin.
+        let fit = min(target.usable.width / size.width, target.usable.height / size.height)
+        return fit < density ? fit * 0.90 : density
+    }
 
-        // Blend across the seam using the fraction of the picture on each
-        // screen. Re-evaluate the overlap as the size changes under the grip.
-        var scale = currentWidth / size.width
-        for _ in 0..<4 {
-            let rect = picture(scale)
-            var area: CGFloat = 0, total: CGFloat = 0
-            for display in displays {
-                if display.frame.contains(rect) {
-                    return picture((display.pointsPerMM ?? pointsPerMM) / pointsPerMM)
-                }
-                let part = rect.intersection(display.frame)
-                guard !part.isEmpty else { continue }
-                let weight = part.width * part.height
-                area += weight
-                total += weight * (display.pointsPerMM ?? pointsPerMM)
-            }
-            guard area > 0 else { break }
-            let next = total / area / pointsPerMM
-            let stable = abs(next - scale) < 0.00001
-            scale = next
-            if stable { break }
+    func dragged(to pointer: CGPoint, grip: CGPoint, displays: [PinDisplay]) -> CGRect {
+        // A fixed footprint makes the result independent of drag direction,
+        // frame rate and the previous (possibly rounded) window frame.
+        var footprint = size
+        for display in displays {
+            footprint.width = min(footprint.width, display.frame.width * 0.5)
+            footprint.height = min(footprint.height, display.frame.height * 0.5)
         }
-        return picture(scale)
+        func anchored(_ extent: CGSize) -> CGRect {
+            CGRect(x: pointer.x - extent.width * grip.x, y: pointer.y - extent.height * grip.y,
+                   width: extent.width, height: extent.height)
+        }
+        let probe = anchored(footprint)
+        var weight: CGFloat = 0, total: CGFloat = 0
+        for display in displays {
+            let part = probe.intersection(display.frame)
+            if part.isEmpty { continue }
+            let area = part.width * part.height
+            let coverage = area / (footprint.width * footprint.height)
+            let blend = coverage * coverage * (3 - 2 * coverage)
+            weight += blend
+            total += blend * scale(on: display)
+        }
+        let factor = weight > 0 ? min(1, total / weight) : 1
+        return anchored(CGSize(width: size.width * factor, height: size.height * factor))
     }
 }

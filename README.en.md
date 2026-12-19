@@ -17,7 +17,7 @@ LightSnap is a native menu bar app for **macOS 15 or later**. The interface is a
 
 **Choose your language** in the menu next to the globe at the bottom left of Settings. Choose **System Default**, **简体中文**, or **English**. LightSnap switches immediately and remembers your choice.
 
-1. On a Mac with Apple silicon, download `LightSnap-1.5.1-arm64.zip` from [Releases](https://github.com/YoyoLin008/LightSnap/releases/latest). Unzip it, move **LightSnap.app** to **Applications**, and open it. The app has a local ad hoc signature and has not been notarized by Apple. If macOS blocks it, you can [build it locally](#build-from-source).
+1. On a Mac with Apple silicon, download the Apple silicon ZIP from [Releases](https://github.com/YoyoLin008/LightSnap/releases/latest). Unzip it, move **LightSnap.app** to **Applications**, and open it. The app has a local ad hoc signature and has not been notarized by Apple. If macOS blocks it, you can [build it locally](#build-from-source).
 2. Enable LightSnap in **System Settings → Privacy & Security → Screen & System Audio Recording**. Reopen the app if prompted.
 3. Press **⌘⇧3** or click **Start Capture**. On any display, drag to select a region or click the blue outline of a window, the menu bar, or the Dock. Click an empty part of the desktop to select the whole display.
 4. Click the blue **✓ Copy** button or press **Return** to copy. Press **Space** to save or **Esc** to cancel.
@@ -34,7 +34,7 @@ To try the steps shown above, select a region or open an existing screenshot wit
 
 ## Keep a reference visible
 
-Press **P** or click the pin icon. The selection stays in place and a brief outline confirms it’s pinned. Drag it between displays and LightSnap uses their reported dimensions to keep the image close to the same physical size.
+Press **P** or click the pin icon. The selection stays in place and a brief outline confirms it’s pinned. Dragging a pin to another display never enlarges it beyond its original size. Oversized pins shrink to fit and return to their original size when dragged back.
 
 Scroll to zoom. Hover to reveal the close button and opacity slider. Right-click for opacity presets, a copy of the original, or **Edit a Copy**.
 

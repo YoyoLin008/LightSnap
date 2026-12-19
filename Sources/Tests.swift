@@ -146,12 +146,12 @@ private func pinPlacementTests() {
     let rotated = PinDisplay(frame:CGRect(x:0,y:0,width:1440,height:2400),
                              millimeters:CGSize(width:600,height:360))
     precondition(unknown.pointsPerMM == nil && rotated.pointsPerMM == upper.pointsPerMM)
-    let pin = PinPlacement(size:CGSize(width:500,height:250), pointsPerMM:lower.pointsPerMM)
+    let pin = PinPlacement(size:CGSize(width:500,height:250), source:lower)
     let grip = CGPoint(x:0.25,y:0.75)
     var width = pin.size.width
     func drag(_ y:CGFloat, _ second:PinDisplay) -> CGRect {
         let point = CGPoint(x:512,y:y)
-        let r = pin.dragged(to:point, grip:grip, displays:[lower,second], currentWidth:width)
+        let r = pin.dragged(to:point, grip:grip, displays:[lower,second])
         precondition(abs(r.minX + grip.x * r.width - point.x) < 0.0001)
         precondition(abs(r.minY + grip.y * r.height - point.y) < 0.0001)
         precondition(abs(r.width/r.height - 2) < 0.0001)
@@ -169,6 +169,34 @@ private func pinPlacementTests() {
         precondition(last - image.width < 1 && image.width <= last + 0.0001)
     }
     precondition(drag(1600,unknown).size == pin.size)
+    // The reverse trip begins with a *new* external capture, not a laptop
+    // capture returning home. Normal pins must never be enlarged automatically.
+    let laptop = PinDisplay(frame:lower.frame, usable:CGRect(x:0,y:96,width:1500,height:860),
+                            millimeters:CGSize(width:300,height:200))
+    for extent in [CGSize(width:420,height:220), CGSize(width:1190,height:628),
+                   CGSize(width:1634,height:1170), upper.frame.size] {
+        let external = PinPlacement(size:extent, source:upper)
+        for anchor in [CGPoint(x:0.05,y:0.05),CGPoint(x:0.5,y:0.5),CGPoint(x:0.85,y:0.93)] {
+            func position(_ y:CGFloat) -> CGRect {
+                external.dragged(to:CGPoint(x:740,y:y),grip:anchor,displays:[laptop,upper])
+            }
+            let home = position(1600), away = position(500)
+            precondition(home.size == extent)
+            precondition(away.width <= laptop.usable.width && away.height <= laptop.usable.height)
+            if extent.height < laptop.usable.height { precondition(away.size == extent) }
+            var previous = away
+            for y in stride(from:CGFloat(501),through:1600,by:1) {
+                let image = position(y)
+                precondition(image.width <= extent.width && image.width >= previous.width - 0.0001)
+                precondition(image.width - previous.width < 5)
+                precondition(abs(image.minX + anchor.x * image.width - 740) < 0.0001)
+                precondition(abs(image.minY + anchor.y * image.height - y) < 0.0001)
+                precondition(abs(image.width / image.height - extent.width / extent.height) < 0.0001)
+                previous = image
+            }
+        }
+    }
+    print("PASS • external origins, no automatic enlargement, large capture fit, off-center grips")
     for screen in [lower,upper] {
         for size in [CGSize(width:31,height:17), CGSize(width:5,height:300),
                      CGSize(width:300,height:4), CGSize(width:890,height:380)] {

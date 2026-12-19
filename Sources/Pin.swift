@@ -73,10 +73,10 @@ private final class PinSlider: NSSlider {
 
 // Keep all controls separate from the image so reducing opacity leaves them readable.
 final class PinSurface: NSView {
-    let imageView = NSImageView()
+    let imageView = NSView()
     private let sourceSize: CGSize
     fileprivate var picture: CGRect? { didSet { needsLayout = true } }
-    private var grip: CGPoint?
+    fileprivate var grip: CGPoint?
     private var displays: [PinDisplay] = []
     let closeButton: NSButton = PinCloseButton()
     let slider: NSSlider = PinSlider()
@@ -89,10 +89,14 @@ final class PinSurface: NSView {
         sourceSize = image.size
         super.init(frame: frame)
         wantsLayer = true
-        imageView.image = image.ns
-        imageView.imageScaling = .scaleAxesIndependently
+        // Host a single immutable bitmap. A backing-scale change must not
+        // replace it with a freshly rasterized NSImageView representation.
+        let bitmap = CALayer()
+        bitmap.contents = image
+        bitmap.contentsGravity = .resize
+        bitmap.masksToBounds = true
+        imageView.layer = bitmap
         imageView.wantsLayer = true
-        imageView.layer?.masksToBounds = true
         addSubview(imageView)
 
         strip.wantsLayer = true
@@ -181,7 +185,7 @@ final class PinSurface: NSView {
     override func mouseExited(with event: NSEvent) { setHover(false) }
 
     func setHover(_ flag: Bool) {
-        let hidden = !(flag || draggingSlider)
+        let hidden = imageView.isHidden || !(flag || draggingSlider)
         closeButton.isHidden = hidden
         strip.isHidden = hidden
     }
@@ -214,10 +218,18 @@ final class PinSurface: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         guard let grip, let pin = window as? Pin else { return }
-        pin.drag(to: NSEvent.mouseLocation, grip: grip, displays: displays)
+        // On multiple displays the host stays put throughout the drag.
+        // Use the location recorded with this event, including mouse-up.
+        // The live cursor may already be elsewhere when AppKit delivers it.
+        let point = displays.count > 1 ? pin.convertPoint(toScreen: event.locationInWindow) : NSEvent.mouseLocation
+        pin.drag(to: point, grip: grip, displays: displays)
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let pin = window as? Pin, let grip, imageView.isHidden {
+            pin.drag(to: pin.convertPoint(toScreen: event.locationInWindow), grip: grip, displays: displays)
+            pin.finishDrag()
+        }
         grip = nil
         displays.removeAll()
         syncHover()
@@ -245,10 +257,50 @@ final class PinSurface: NSView {
     }
 }
 
+// Moving a live panel between different backing scales can replay stale
+// window frames. Keep a stationary, click-through preview on each display
+// while tracking the mouse. Both layers use the same source bitmap.
+private final class PinPreview: NSPanel {
+    let picture = CALayer()
+
+    init(display: PinDisplay, pin: Pin) {
+        super.init(contentRect:display.frame, styleMask:[.borderless, .nonactivatingPanel],
+                   backing:.buffered, defer:false)
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        isOpaque = false
+        hasShadow = false
+        hidesOnDeactivate = false
+        ignoresMouseEvents = true
+        backgroundColor = .clear
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        level = pin.level
+        let root = CALayer()
+        root.masksToBounds = true
+        picture.contents = pin.bitmap
+        picture.contentsGravity = .resize
+        picture.cornerRadius = pin.surface.imageView.layer?.cornerRadius ?? 0
+        picture.masksToBounds = true
+        picture.opacity = Float(pin.surface.imageView.alphaValue)
+        root.addSublayer(picture)
+        let view = NSView(frame:CGRect(origin:.zero, size:display.frame.size))
+        view.layer = root
+        view.wantsLayer = true
+        contentView = view
+        setFrame(display.frame, display:false)
+    }
+
+    override var canBecomeKey: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
 final class Pin: NSPanel {
     let bitmap: CGImage
     let surface: PinSurface
     private var placement: PinPlacement
+    private var previews: [PinPreview] = []
+    private var pendingDrop: (image: CGRect, display: CGRect)?
+    private var splitDropFrame: CGRect?
 
     init(_ img: CGImage, at rect: CGRect? = nil, on display: NSScreen = hub.screen) {
         bitmap = img
@@ -263,7 +315,7 @@ final class Pin: NSPanel {
             image = CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
                            width: size.width, height: size.height)
         }
-        placement = PinPlacement(size: image.size, pointsPerMM: PinDisplay(display).pointsPerMM)
+        placement = PinPlacement(size: image.size, source: PinDisplay(display))
         let panel = PinPlacement.panel(for: image, in: display.frame)
         surface = PinSurface(frame: CGRect(origin: .zero, size: panel.size), image: img)
         super.init(contentRect: panel, styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
@@ -289,27 +341,78 @@ final class Pin: NSPanel {
     }
 
     private func place(_ image: CGRect, in display: CGRect) {
+        splitDropFrame = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         let panel = PinPlacement.panel(for: image, in: display)
-        let local = image.offsetBy(dx: -panel.minX, dy: -panel.minY)
-        if surface.picture == local {
-            setFrameOrigin(panel.origin)
-        } else {
-            surface.picture = local
-            setFrame(panel, display: true, animate: false)
-            surface.layoutSubtreeIfNeeded()
-        }
+        surface.picture = image.offsetBy(dx: -panel.minX, dy: -panel.minY)
+        setFrame(panel, display: false, animate: false)
+        surface.layoutSubtreeIfNeeded()
+        displayIfNeeded()
     }
 
     func drag(to pointer: CGPoint, grip: CGPoint, displays: [PinDisplay]) {
-        let image = placement.dragged(to: pointer, grip: grip, displays: displays,
-                                      currentWidth: surface.picture?.width ?? surface.imageView.frame.width)
-        let target = displays.first { $0.frame.contains(pointer) }
-        place(image, in: target?.frame ?? screen?.frame ?? image)
+        let image = placement.dragged(to: pointer, grip: grip, displays: displays)
+        let display = displays.first { $0.frame.contains(pointer) }?.frame ?? screen?.frame ?? image
+        if displays.count < 2 {
+            place(image, in:display)
+            return
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let starting = previews.isEmpty
+        if starting { previews = displays.map { PinPreview(display: $0, pin: self) } }
+        pendingDrop = (image, display)
+        for preview in previews {
+            preview.picture.frame = image.offsetBy(dx:-preview.frame.minX, dy:-preview.frame.minY)
+            if starting { preview.orderFrontRegardless() }
+        }
+        if starting {
+            surface.imageView.isHidden = true
+            surface.setHover(false)
+        }
+    }
+
+    func finishDrag() {
+        guard let drop = pendingDrop else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        pendingDrop = nil
+        surface.imageView.isHidden = false
+        place(drop.image, in:drop.display)
+        if previews.filter({ $0.frame.intersects(frame) }).count > 1 {
+            splitDropFrame = frame
+        }
+        surface.syncHover()
+        for preview in previews { preview.close() }
+        previews.removeAll()
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        // When a drop straddles two displays, AppKit's delayed move event
+        // can restore an earlier frame from that display. Let it update
+        // backing properties, then keep this drop in the same transaction.
+        guard event.type == .appKitDefined, event.subtype == .windowMoved,
+              let drop = splitDropFrame else { super.sendEvent(event); return }
+        splitDropFrame = nil
+        guard frame == drop, !inLiveResize else { super.sendEvent(event); return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        super.sendEvent(event)
+        if frame != drop {
+            setFrame(drop, display: false, animate: false)
+            surface.layoutSubtreeIfNeeded()
+            surface.syncHover()
+        }
     }
 
     fileprivate func rememberResize() {
-        let density = screen.flatMap { PinDisplay($0).pointsPerMM }
-        placement = PinPlacement(size: surface.imageView.frame.size, pointsPerMM: density)
+        guard pendingDrop == nil, let screen else { return }
+        placement = PinPlacement(size: surface.imageView.frame.size, source: PinDisplay(screen))
     }
 
     override var canBecomeKey: Bool { true }
@@ -351,6 +454,7 @@ final class Pin: NSPanel {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        guard surface.grip == nil, pendingDrop == nil, event.momentumPhase.isEmpty else { return }
         zoom(by: limit(1 + event.scrollingDeltaY * 0.012, 0.8, 1.2))
     }
 
@@ -361,19 +465,21 @@ final class Pin: NSPanel {
         guard width < 4200, height < 4200,
               width >= min(current.width, minSize.width),
               height >= min(current.height, minSize.height) else { return }
-        let next = CGSize(width: placement.size.width * factor, height: placement.size.height * factor)
-        placement = PinPlacement(size: next, pointsPerMM: placement.pointsPerMM)
+        let next = CGSize(width: width, height: height)
+        placement = PinPlacement(size: next, source: screen.map(PinDisplay.init) ?? placement.source)
         place(CGRect(x: image.midX - width/2, y: image.midY - height/2, width: width, height: height),
               in: screen?.frame ?? image)
         surface.syncHover()
     }
 
     override func orderOut(_ sender: Any?) {
+        finishDrag()
         surface.setHover(false)
         super.orderOut(sender)
     }
 
     override func close() {
+        finishDrag()
         hub.pins.removeAll { $0 === self }
         super.close()
     }
